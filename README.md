@@ -1,6 +1,7 @@
 # Kwibus Random Things (KRT)
 
 [![Addon Version](https://img.shields.io/badge/Version-1.5.0-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
+[![Author](https://img.shields.io/badge/author-Kwiebe--Kwibus-e6202d.svg)](https://github.com/Kwiebe-Kwibus)
 [![ESO API](https://img.shields.io/badge/API-101050%20101051-green.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![ESOUI Download](https://img.shields.io/badge/ESOUI-KRT-orange.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 
