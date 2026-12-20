@@ -3,7 +3,7 @@
 -- =========================================================
 
 local ADDON_NAME = "KwibusRandomThings"
-local ADDON_VERSION = "1.8.2"
+local ADDON_VERSION = "1.8.3"
 
 -- Global umbrella table (modules attach to this)
 KwibusRandomThings = KwibusRandomThings or {}
@@ -96,29 +96,19 @@ local _debounceTimerHandle = nil
 
 local DEFAULT_RUNTIME = {
     registerEvent = function(ns, event, fn)
-        if EVENT_MANAGER then
-            EVENT_MANAGER:RegisterForEvent(ns, event, fn)
-        end
+        EVENT_MANAGER:RegisterForEvent(ns, event, fn)
     end,
     addFilter = function(ns, event, filterType, filterVal)
-        if EVENT_MANAGER then
-            EVENT_MANAGER:AddFilterForEvent(ns, event, filterType, filterVal)
-        end
+        EVENT_MANAGER:AddFilterForEvent(ns, event, filterType, filterVal)
     end,
     unregisterEvent = function(ns, event)
-        if EVENT_MANAGER then
-            EVENT_MANAGER:UnregisterForEvent(ns, event)
-        end
+        EVENT_MANAGER:UnregisterForEvent(ns, event)
     end,
     registerUpdate = function(ns, intervalMs, fn)
-        if EVENT_MANAGER then
-            EVENT_MANAGER:RegisterForUpdate(ns, intervalMs, fn)
-        end
+        EVENT_MANAGER:RegisterForUpdate(ns, intervalMs, fn)
     end,
     unregisterUpdate = function(ns)
-        if EVENT_MANAGER then
-            EVENT_MANAGER:UnregisterForUpdate(ns)
-        end
+        EVENT_MANAGER:UnregisterForUpdate(ns)
     end,
     callLater = function(fn, delayMs)
         if type(zo_callLater) == "function" then
@@ -406,7 +396,7 @@ function ModuleMixin:TrackUnsubscriber(key, unsubFn)
     local prev = self._cleanups[key]
     if type(prev) == "function" then
         self._cleanups[key] = nil
-        pcall(prev)
+        prev()
     end
     if type(unsubFn) == "function" then
         self._cleanups[key] = unsubFn
@@ -419,7 +409,7 @@ function ModuleMixin:RemoveCleanup(key)
     if fn ~= nil then
         self._cleanups[key] = nil
         if type(fn) == "function" then
-            pcall(fn)
+            fn()
         end
     end
 end
@@ -428,7 +418,7 @@ function ModuleMixin:RunAllCleanups()
     for key, fn in pairs(self._cleanups) do
         self._cleanups[key] = nil
         if type(fn) == "function" then
-            pcall(fn)
+            fn()
         end
     end
 end
@@ -726,11 +716,7 @@ local function BuildUnifiedSettings()
 
         -- Reset scroll position so new tab starts at top
         if panelControl and panelControl.container then
-            if ZO_Scroll_ResetToTop then
-                ZO_Scroll_ResetToTop(panelControl.container)
-            elseif panelControl.container.ResetToTop then
-                panelControl.container:ResetToTop()
-            end
+            ZO_Scroll_ResetToTop(panelControl.container)
         end
     end
 
@@ -822,14 +808,12 @@ local function BuildUnifiedSettings()
 
     LAM:RegisterOptionControls(ADDON_NAME .. "_Panel", options)
 
-    if CALLBACK_MANAGER then
-        CALLBACK_MANAGER:RegisterCallback("LAM-PanelOpened", function(openedPanel)
-            if openedPanel == panelControl then
-                LayoutTabs()
-                SwitchToModule(activeModuleId)
-            end
-        end)
-    end
+    CALLBACK_MANAGER:RegisterCallback("LAM-PanelOpened", function(openedPanel)
+        if openedPanel == panelControl then
+            LayoutTabs()
+            SwitchToModule(activeModuleId)
+        end
+    end)
 end
 
 -- =========================================================
@@ -879,15 +863,11 @@ end
 
 local function OnAddOnLoaded(_, addonName)
     if addonName ~= ADDON_NAME then return end
-    if EVENT_MANAGER then
-        EVENT_MANAGER:UnregisterForEvent(ADDON_NAME, EVENT_ADD_ON_LOADED)
-    end
+    EVENT_MANAGER:UnregisterForEvent(ADDON_NAME, EVENT_ADD_ON_LOADED)
 
     -- IMPORTANT: pass empty defaults so ZO_SavedVars doesn't do nested merging for us
     local sv = ZO_SavedVars:NewAccountWide("KwibusRandomThingsSV", 1, nil, {}, GetWorldName())
     KRT._Bootstrap(sv)
 end
 
-if EVENT_MANAGER then
-    EVENT_MANAGER:RegisterForEvent(ADDON_NAME, EVENT_ADD_ON_LOADED, OnAddOnLoaded)
-end
+EVENT_MANAGER:RegisterForEvent(ADDON_NAME, EVENT_ADD_ON_LOADED, OnAddOnLoaded)

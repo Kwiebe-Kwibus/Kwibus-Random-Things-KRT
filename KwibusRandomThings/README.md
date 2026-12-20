@@ -1,6 +1,6 @@
 # Kwibus Random Things (KRT)
 
-[![Addon Version](https://img.shields.io/badge/Version-1.8.2-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
+[![Addon Version](https://img.shields.io/badge/Version-1.8.3-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![ESO API](https://img.shields.io/badge/API-101051%20101052-green.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![ESOUI Download](https://img.shields.io/badge/ESOUI-info4450-orange.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 
@@ -108,7 +108,7 @@ Comprehensive group management tool for farming mythic leads (such as *Spaulder 
 ## Dependencies
 
 ### Required
-* [LibAddonMenu-2.0](https://www.esoui.com/downloads/info7-LibAddonMenu.html) (&ge; 41) &mdash; Required to render the in-game settings panel.
+* [LibAddonMenu-2.0](https://www.esoui.com/downloads/info7-LibAddonMenu.html) (&ge; 43) &mdash; Required to render the in-game settings panel.
 
 ### Optional
 * [LibSkillBlocker](https://www.esoui.com/downloads/info3479-LibSkillBlocker.html) (&ge; 110) &mdash; Required only if using the skill-blocking functionality in *Kromitor Moment*.

@@ -42,11 +42,7 @@ local function IsLoggingActive()
 end
 
 local function PrintChatNotification(message)
-    if CHAT_ROUTER and CHAT_ROUTER.AddSystemMessage then
-        CHAT_ROUTER:AddSystemMessage("[Kwibus Auto Log] " .. message)
-    elseif type(d) == "function" then
-        d("[Kwibus Auto Log] " .. message)
-    end
+    CHAT_ROUTER:AddSystemMessage("[Kwibus Auto Log] " .. message)
 end
 
 function KRT.EAL:EnsureOverlay(force)

@@ -36,21 +36,21 @@ A.SPECIAL_SET_MIN_PIECES = {
 -- are completely disjoint. Resilient enum fallbacks ensure standalone support.
 A.TRAIT_HEX_COLORS = {
     -- Armor: Core Meta Traits (High Visibility)
-    [ITEM_TRAIT_TYPE_ARMOR_DIVINES or ITEM_TRAIT_TYPE_DIVINES or 18]             = "FFD700", -- Radiant Gold
-    [ITEM_TRAIT_TYPE_ARMOR_INFUSED or ITEM_TRAIT_TYPE_INFUSED or 16]             = "00E5FF", -- Arcane Cyan
-    [ITEM_TRAIT_TYPE_ARMOR_STURDY or ITEM_TRAIT_TYPE_STURDY or 11]               = "FF9900", -- Amber Orange
-    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED or ITEM_TRAIT_TYPE_REINFORCED or 13]       = "80C8FF", -- Steel Ice Blue
-    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED or ITEM_TRAIT_TYPE_WELL_FITTED or 14]     = "00FF66", -- Neon Green
+    [ITEM_TRAIT_TYPE_ARMOR_DIVINES or 18]      = "FFD700", -- Radiant Gold
+    [ITEM_TRAIT_TYPE_ARMOR_INFUSED or 16]      = "00E5FF", -- Arcane Cyan
+    [ITEM_TRAIT_TYPE_ARMOR_STURDY or 11]       = "FF9900", -- Amber Orange
+    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED or 13]   = "80C8FF", -- Steel Ice Blue
+    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED or 14]  = "00FF66", -- Neon Green
 
     -- Armor: Niche Combat
-    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE or ITEM_TRAIT_TYPE_IMPENETRABLE or 12]   = "FF3344", -- Crimson Red
-    [ITEM_TRAIT_TYPE_ARMOR_INVIGORATING or ITEM_TRAIT_TYPE_INVIGORATING or 25]   = "C678DD", -- Soft Orchid Purple
-    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED or ITEM_TRAIT_TYPE_NIRNHONED or 26]         = "C85A32", -- Copper Maroon
+    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE or 12] = "FF3344", -- Crimson Red
+    [ITEM_TRAIT_TYPE_ARMOR_PROSPEROUS or 25]   = "C678DD", -- Soft Orchid Purple
+    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED or 26]    = "C85A32", -- Copper Maroon
 
     -- Armor: Progression / Economy (Muted)
-    [ITEM_TRAIT_TYPE_ARMOR_TRAINING or ITEM_TRAIT_TYPE_TRAINING or 15]           = "98C379", -- Muted Olive
-    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE or ITEM_TRAIT_TYPE_INTRICATE or 20]         = "828997", -- Slate Gray
-    [ITEM_TRAIT_TYPE_ARMOR_ORNATE or ITEM_TRAIT_TYPE_ORNATE or 19]               = "A07A48", -- Muted Bronze
+    [ITEM_TRAIT_TYPE_ARMOR_TRAINING or 15]     = "98C379", -- Muted Olive
+    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE or 20]    = "828997", -- Slate Gray
+    [ITEM_TRAIT_TYPE_ARMOR_ORNATE or 19]       = "A07A48", -- Muted Bronze
 
     -- Jewelry: Core Meta / Combat (High Visibility)
     [ITEM_TRAIT_TYPE_JEWELRY_BLOODTHIRSTY or 31] = "FF3344", -- Crimson Red
@@ -74,17 +74,17 @@ A.TRAIT_HEX_COLORS = {
 -- used when SI_ITEMTRAITTYPE lookup is unavailable.
 A.TRAIT_FALLBACK_NAMES = {
     -- Armor
-    [ITEM_TRAIT_TYPE_ARMOR_DIVINES or ITEM_TRAIT_TYPE_DIVINES or 18]             = "Divines",
-    [ITEM_TRAIT_TYPE_ARMOR_INFUSED or ITEM_TRAIT_TYPE_INFUSED or 16]             = "Infused",
-    [ITEM_TRAIT_TYPE_ARMOR_STURDY or ITEM_TRAIT_TYPE_STURDY or 11]               = "Sturdy",
-    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED or ITEM_TRAIT_TYPE_REINFORCED or 13]       = "Reinforced",
-    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED or ITEM_TRAIT_TYPE_WELL_FITTED or 14]     = "Well-fitted",
-    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE or ITEM_TRAIT_TYPE_IMPENETRABLE or 12]   = "Impenetrable",
-    [ITEM_TRAIT_TYPE_ARMOR_INVIGORATING or ITEM_TRAIT_TYPE_INVIGORATING or 25]   = "Invigorating",
-    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED or ITEM_TRAIT_TYPE_NIRNHONED or 26]         = "Nirnhoned",
-    [ITEM_TRAIT_TYPE_ARMOR_TRAINING or ITEM_TRAIT_TYPE_TRAINING or 15]           = "Training",
-    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE or ITEM_TRAIT_TYPE_INTRICATE or 20]         = "Intricate",
-    [ITEM_TRAIT_TYPE_ARMOR_ORNATE or ITEM_TRAIT_TYPE_ORNATE or 19]               = "Ornate",
+    [ITEM_TRAIT_TYPE_ARMOR_DIVINES or 18]      = "Divines",
+    [ITEM_TRAIT_TYPE_ARMOR_INFUSED or 16]      = "Infused",
+    [ITEM_TRAIT_TYPE_ARMOR_STURDY or 11]       = "Sturdy",
+    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED or 13]   = "Reinforced",
+    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED or 14]  = "Well-fitted",
+    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE or 12] = "Impenetrable",
+    [ITEM_TRAIT_TYPE_ARMOR_PROSPEROUS or 25]   = "Invigorating",
+    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED or 26]    = "Nirnhoned",
+    [ITEM_TRAIT_TYPE_ARMOR_TRAINING or 15]     = "Training",
+    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE or 20]    = "Intricate",
+    [ITEM_TRAIT_TYPE_ARMOR_ORNATE or 19]       = "Ornate",
 
     -- Jewelry
     [ITEM_TRAIT_TYPE_JEWELRY_ARCANE or 22]       = "Arcane",

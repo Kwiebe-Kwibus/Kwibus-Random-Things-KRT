@@ -1015,7 +1015,6 @@ function KWS:OnActivate(sv)
                 memberDisplayName,
                 {
                     KICKED = GROUP_LEAVE_REASON_KICKED,
-                    DISBANDED = GROUP_LEAVE_REASON_DISBANDED,
                     DISBAND = GROUP_LEAVE_REASON_DISBAND,
                 }
             )

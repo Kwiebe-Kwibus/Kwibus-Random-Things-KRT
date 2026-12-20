@@ -27,18 +27,18 @@ function KRT.KAC:OnInitialize(sv)
       if not self:IsEnabled() then return end
       if not (ZO_Dialog1 and ZO_Dialog1EditBox and not ZO_Dialog1EditBox:IsHidden()) then return end
 
-      if ZO_Dialog1.textParams and ZO_Dialog1.textParams.mainTextParams then
-        for _, v in pairs(ZO_Dialog1.textParams.mainTextParams) do
-          -- 1. zo_strupper handles Cyrillic (unlike string.upper)
-          -- 2. v ~= zo_strlower ensures it actually contains letters (ignores "123")
-          -- 3. not string.find ensures it's a single word (ignores ALL-CAPS multi-word item names)
-          if type(v) == "string" and v == zo_strupper(v) and v ~= zo_strlower(v) and not string.find(v, " ") then
-            if ZO_Dialog1EditBox.SetText then
-              ZO_Dialog1EditBox:SetText(v)
-              ZO_Dialog1EditBox:LoseFocus()
-              break
-            end
-          end
+      local textParams = ZO_Dialog1.textParams
+      local mainTextParams = textParams and textParams.mainTextParams
+      if not mainTextParams then return end
+
+      for _, v in pairs(mainTextParams) do
+        -- 1. zo_strupper handles Cyrillic (unlike string.upper)
+        -- 2. v ~= zo_strlower ensures it actually contains letters (ignores "123")
+        -- 3. not string.find ensures it's a single word (ignores ALL-CAPS multi-word item names)
+        if type(v) == "string" and v == zo_strupper(v) and v ~= zo_strlower(v) and not string.find(v, " ") then
+          ZO_Dialog1EditBox:SetText(v)
+          ZO_Dialog1EditBox:LoseFocus()
+          break
         end
       end
     end)

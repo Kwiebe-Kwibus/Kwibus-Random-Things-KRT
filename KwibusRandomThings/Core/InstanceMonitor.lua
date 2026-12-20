@@ -164,27 +164,10 @@ end
 
 local DEFAULT_ENV_ADAPTER = {
     readLocationSnapshot = function()
-        local zoneId = 0
-        if GetZoneId and GetUnitZoneIndex then
-            zoneId = GetZoneId(GetUnitZoneIndex("player")) or 0
-        end
-
+        local zoneId = GetZoneId(GetUnitZoneIndex("player"))
         local houseOwner = (GetCurrentHouseOwner and GetCurrentHouseOwner()) or ""
-
-        local zoneHouseId = 0
-        if GetCurrentZoneHouseId then
-            zoneHouseId = GetCurrentZoneHouseId() or 0
-        end
-        if (not zoneHouseId or zoneHouseId == 0) and GetHouseIdFromZoneId and zoneId then
-            zoneHouseId = GetHouseIdFromZoneId(zoneId) or 0
-        end
-
-        local isReviveCounterRaid = false
-        if IsPlayerInReviveCounterRaid and IsPlayerInReviveCounterRaid() then
-            isReviveCounterRaid = true
-        elseif IsCurrentRaidReviveCounterRaid and IsCurrentRaidReviveCounterRaid() then
-            isReviveCounterRaid = true
-        end
+        local zoneHouseId = GetCurrentZoneHouseId()
+        local isReviveCounterRaid = (IsPlayerInReviveCounterRaid and IsPlayerInReviveCounterRaid()) and true or false
 
         local reviveCounter = 0
         if GetCurrentRaidStartingReviveCounters then
@@ -221,8 +204,8 @@ local DEFAULT_ENV_ADAPTER = {
                 return IsGroupUsingVeteranDifficulty() and IM.DIFF_VETERAN or IM.DIFF_NORMAL
             end
         else
-            if IsPlayerUsingVeteranDifficulty then
-                return IsPlayerUsingVeteranDifficulty() and IM.DIFF_VETERAN or IM.DIFF_NORMAL
+            if IsUnitUsingVeteranDifficulty then
+                return IsUnitUsingVeteranDifficulty("player") and IM.DIFF_VETERAN or IM.DIFF_NORMAL
             end
         end
 
@@ -275,12 +258,12 @@ end
 
 local FALLBACK_RUNTIME = {
     registerEvent = function(ns, ev, cb)
-        if EVENT_MANAGER and ev ~= nil then
+        if ev ~= nil then
             EVENT_MANAGER:RegisterForEvent(ns, ev, cb)
         end
     end,
     unregisterEvent = function(ns, ev)
-        if EVENT_MANAGER and ev ~= nil then
+        if ev ~= nil then
             EVENT_MANAGER:UnregisterForEvent(ns, ev)
         end
     end,

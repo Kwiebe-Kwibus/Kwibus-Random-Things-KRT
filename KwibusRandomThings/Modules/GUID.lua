@@ -97,27 +97,13 @@ function KRT.GUID:OnInitialize(sv)
         return false
     end
 
-    if GROUP_LIST then
-        ZO_PostHook(GROUP_LIST, "SetupGroupEntry", groupEntryPostHook)
-    end
-    if ZO_LeaderboardsManager_Shared then
-        ZO_PostHook(ZO_LeaderboardsManager_Shared, "SetupLeaderboardPlayerEntry", leaderboardEntryPostHook)
-    end
-    if CampaignEmperor_Shared then
-        ZO_PostHook(CampaignEmperor_Shared, "SetupLeaderboardEntry", leaderboardEntryPostHook)
-        ZO_PostHook(CampaignEmperor_Shared, "RefreshEmperor", refreshEmperorPostHook)
-    end
-    if ZO_SocialListKeyboard then
-        ZO_PostHook(ZO_SocialListKeyboard, "CharacterName_OnMouseEnter", socialListOnMouseEnterPostHook)
-    end
-
-    -- Added Hooks for Friends and Guild lists
-    if ZO_KeyboardFriendsListManager then
-        ZO_PostHook(ZO_KeyboardFriendsListManager, "SetupRow", friendsListEntryPostHook)
-    end
-    if ZO_KeyboardGuildRosterManager then
-        ZO_PostHook(ZO_KeyboardGuildRosterManager, "SetupRow", guildRosterEntryPostHook)
-    end
+    ZO_PostHook(GROUP_LIST, "SetupGroupEntry", groupEntryPostHook)
+    ZO_PostHook(ZO_LeaderboardsManager_Shared, "SetupLeaderboardPlayerEntry", leaderboardEntryPostHook)
+    ZO_PostHook(CampaignEmperor_Shared, "SetupLeaderboardEntry", leaderboardEntryPostHook)
+    ZO_PostHook(CampaignEmperor_Shared, "RefreshEmperor", refreshEmperorPostHook)
+    ZO_PostHook(ZO_SocialListKeyboard, "CharacterName_OnMouseEnter", socialListOnMouseEnterPostHook)
+    ZO_PostHook(FRIENDS_LIST, "SetupRow", friendsListEntryPostHook)
+    ZO_PostHook(GUILD_ROSTER_KEYBOARD, "SetupRow", guildRosterEntryPostHook)
 end
 
 function KRT.GUID:GetLAMSubmenu()

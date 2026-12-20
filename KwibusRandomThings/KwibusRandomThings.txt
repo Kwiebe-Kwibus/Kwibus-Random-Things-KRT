@@ -1,9 +1,9 @@
 ## Title: kwibus random things
 ## Author: |ce6202dKwiebe-Kwibus|r
-## Version: 1.8.2
+## Version: 1.8.3
 ## APIVersion: 101051 101052
-## DependsOn: LibAddonMenu-2.0>=41
-## OptionalDependsOn: LibSkillBlocker>=110
+## DependsOn: LibAddonMenu-2.0>=43
+## OptionalDependsOn: LibSkillBlocker
 ## SavedVariables: KwibusRandomThingsSV
 KwibusRandomThings_Core.lua
 Core/Overlay.lua

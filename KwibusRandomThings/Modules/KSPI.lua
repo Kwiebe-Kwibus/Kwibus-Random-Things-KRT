@@ -25,13 +25,10 @@ KRT.KSPI = {
 --
 -- Details:
 --   * 'SkipPregameVideos' is the ESO client CVar modifying UserSettings.txt.
---   * Uses pcall() for safe execution across various game patches and environments.
 --   * Passing "1" skips the intro videos; passing "0" plays the intro videos.
 local function ApplyCVar(skip)
     local val = skip and "1" or "0"
-    if SetCVar then
-        pcall(SetCVar, "SkipPregameVideos", val)
-    end
+    SetCVar("SkipPregameVideos", val)
 end
 
 -- Synchronizes the active engine CVar state with the user's saved preference.
@@ -48,14 +45,11 @@ function KRT.KSPI:SyncCVar()
 end
 
 -- Queries the current engine CVar value directly from the ESO game client.
--- Uses pcall() to safely call GetCVar without throwing runtime exceptions.
 -- Returns "1" if intro videos are skipped, or "0" if they are played.
 function KRT.KSPI:GetCVarStatus()
-    if GetCVar then
-        local ok, val = pcall(GetCVar, "SkipPregameVideos")
-        if ok and (val == "1" or val == 1) then
-            return "1"
-        end
+    local val = GetCVar("SkipPregameVideos")
+    if val == "1" or val == 1 then
+        return "1"
     end
     return "0"
 end

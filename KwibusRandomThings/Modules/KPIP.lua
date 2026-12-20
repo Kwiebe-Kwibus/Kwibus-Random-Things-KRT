@@ -857,29 +857,23 @@ function KRT.KPIP:OnActivate()
         self:ApplyAllActiveLayouts()
     end)
 
-    if EVENT_GAMEPAD_PREFERRED_MODE_CHANGED ~= nil then
-        self:RegisterEvent(EVENT_GAMEPAD_PREFERRED_MODE_CHANGED, function()
-            KRT.DebounceNextFrame("KPIP_ApplyLayout", function()
-                if self:IsActive() then
-                    self:ApplyAllActiveLayouts()
-                end
-            end)
-        end)
-    end
-
-    if HUD_MANAGER and HUD_MANAGER.RegisterCallback then
-        local onPropagate = function()
+    self:RegisterEvent(EVENT_GAMEPAD_PREFERRED_MODE_CHANGED, function()
+        KRT.DebounceNextFrame("KPIP_ApplyLayout", function()
             if self:IsActive() then
                 self:ApplyAllActiveLayouts()
             end
-        end
-        HUD_MANAGER:RegisterCallback("PropagateSettings", onPropagate)
-        self:TrackUnsubscriber("hudPropagate", function()
-            if HUD_MANAGER and HUD_MANAGER.UnregisterCallback then
-                HUD_MANAGER:UnregisterCallback("PropagateSettings", onPropagate)
-            end
         end)
+    end)
+
+    local onPropagate = function()
+        if self:IsActive() then
+            self:ApplyAllActiveLayouts()
+        end
     end
+    HUD_MANAGER:RegisterCallback("PropagateSettings", onPropagate)
+    self:TrackUnsubscriber("hudPropagate", function()
+        HUD_MANAGER:UnregisterCallback("PropagateSettings", onPropagate)
+    end)
 end
 
 function KRT.KPIP:OnDeactivate()
