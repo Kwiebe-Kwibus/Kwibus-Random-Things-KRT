@@ -1,8 +1,8 @@
 # Kwibus Random Things (KRT)
 
-[![Addon Version](https://img.shields.io/badge/Version-1.5.0-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
+[![Addon Version](https://img.shields.io/badge/Version-1.8.2-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![Author](https://img.shields.io/badge/author-Kwiebe--Kwibus-e6202d.svg)](https://github.com/Kwiebe-Kwibus)
-[![ESO API](https://img.shields.io/badge/API-101050%20101051-green.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
+[![ESO API](https://img.shields.io/badge/API-101051%20101052-green.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![ESOUI Download](https://img.shields.io/badge/ESOUI-KRT-orange.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 
 **Kwibus Random Things (KRT)** is a modular, high-performance miscellaneous utility and raid assistance addon for *The Elder Scrolls Online* (ESO).
@@ -88,6 +88,21 @@ Comprehensive group management tool for farming mythic leads (such as *Spaulder 
 
 ### 12. Kwibus Language Swap (`Modules/KLS.lua`)
 * Prompts to switch game language to English when entering a Trial, and prompts to switch back to Russian after leaving.
+
+### 13. Kwibus Basegame HUD Movers (`Modules/KPIP.lua`)
+* Restores repositioning and scaling for base-game ESO HUD overlays (most omitted from the built-in HUD Editor, plus Quest Tracker & Golden Pursuits scaling/detaching):
+  * **Player Interaction Prompt** (`ZO_PlayerToPlayerAreaPromptContainer`)
+  * **Interact Text (Reticle)** (`ZO_ReticleContainerInteract`)
+  * **Experience / Champion Bar** (`ZO_PlayerProgress`)
+  * **Objective & Resurrection Meter** (`ZO_ObjectiveCaptureMeter`)
+  * **Battleground Score** (`ZO_BattlegroundHUDFragmentTopLevel`)
+  * **Siege Ram** (`ZO_RamTopLevel`)
+  * **Tutorials** (`ZO_TutorialBriefHudTip`)
+  * **Synergy Prompt** (`ZO_SynergyTopLevelContainer`)
+  * **Active Combat Tips** (`ZO_ActiveCombatTipsTip`)
+  * **Quest Tracker** (`ZO_FocusedQuestTrackerPanel`)
+  * **Golden Pursuits / Timed Activities** (`ZO_TimedActivityTracker_TL`) &mdash; also supports **Hide UI Element**
+* Provides per-element **Enable Custom Position** toggles, draggable preview boxes (with Unlock All / Lock All buttons), Horizontal/Vertical resets, scaling (`50%`–`200%`), and Golden Pursuits hiding, cleanly restoring vanilla parents, positions, scales, and visibility when disabled.
 
 ---
 

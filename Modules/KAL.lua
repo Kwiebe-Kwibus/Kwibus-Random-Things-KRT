@@ -1,2 +1,0 @@
--- Kwibus Auto Lead Pass has been consolidated into Kwibus Spaulder (Modules/KWS.lua).
--- This file is kept as an empty stub for backwards compatibility.
