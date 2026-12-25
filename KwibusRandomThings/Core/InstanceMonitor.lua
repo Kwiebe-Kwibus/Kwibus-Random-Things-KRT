@@ -1,6 +1,6 @@
 -- ============================================================================
 -- KwibusRandomThings - Core/InstanceMonitor.lua
--- Deep shared module for ESO location classification, encounter-log policy
+-- Shared module for ESO location classification, encounter-log policy
 -- evaluation, and ref-counted zone / difficulty-reset event monitoring.
 -- ============================================================================
 
@@ -48,18 +48,13 @@ IM.ARENA_ZONES = {
     [1227] = true, -- Vateshran Hollows
 }
 
--- Backwards-compatible aliases on KRT root
 KRT.TRIAL_ZONES = IM.TRIAL_ZONES
 KRT.ARENA_ZONES = IM.ARENA_ZONES
 
 -- ============================================================================
--- Pure Functions (ZERO ESO globals)
+-- Location Classification & Policy
 -- ============================================================================
 
---- Classifies a location snapshot into (locType, isVet).
--- @param snapshot table
--- @return string locType (IM.LOC_*)
--- @return boolean isVet
 function IM.ClassifyLocation(snapshot)
     if type(snapshot) ~= "table" then
         return IM.LOC_NONE, false
@@ -106,26 +101,20 @@ function IM.ClassifyLocation(snapshot)
         return IM.LOC_DUNGEON, isVet
     end
 
-    -- 4. Fallback (zone tables & IsUnitInDungeon failsafe when difficulty is NONE/nil)
+    -- 4. Fallback (zone tables & endless dungeon failsafe when difficulty is NONE/nil)
     if zoneId and IM.TRIAL_ZONES[zoneId] then
         return IM.LOC_TRIAL, false
     end
     if zoneId and IM.ARENA_ZONES[zoneId] then
         return IM.LOC_ARENA, false
     end
-    if snapshot.isUnitInDungeon then
-        return IM.LOC_DUNGEON, false
+    if snapshot.isEndlessDungeon then
+        return IM.LOC_ARENA, false
     end
 
-    -- 5. Default
     return IM.LOC_NONE, false
 end
 
---- Evaluates whether encounter logging should be enabled for a location & policy.
--- @param locType string (IM.LOC_*)
--- @param isVet boolean
--- @param policy table { enabled, logNormal, logTrials, logDungeons, logArenas, logHouses, logPvP }
--- @return boolean
 function IM.ShouldLogEncounter(locType, isVet, policy)
     if not (policy and policy.enabled) then
         return false
@@ -159,141 +148,38 @@ function IM.ShouldLogEncounter(locType, isVet, policy)
 end
 
 -- ============================================================================
--- Injectable Environment Adapter (Lazy default ESO adapter)
+-- ESO Snapshot & Difficulty Readers
 -- ============================================================================
 
-local DEFAULT_ENV_ADAPTER = {
-    readLocationSnapshot = function()
-        local zoneId = GetZoneId(GetUnitZoneIndex("player"))
-        local houseOwner = (GetCurrentHouseOwner and GetCurrentHouseOwner()) or ""
-        local zoneHouseId = GetCurrentZoneHouseId()
-        local isReviveCounterRaid = (IsPlayerInReviveCounterRaid and IsPlayerInReviveCounterRaid()) and true or false
-
-        local reviveCounter = 0
-        if GetCurrentRaidStartingReviveCounters then
-            reviveCounter = GetCurrentRaidStartingReviveCounters() or 0
-        end
-        if reviveCounter <= 0 and GetRaidReviveCountersRemaining then
-            reviveCounter = GetRaidReviveCountersRemaining() or 0
-        end
-
-        local raidId = (GetCurrentParticipatingRaidId and GetCurrentParticipatingRaidId()) or 0
-
-        return {
-            houseOwner = houseOwner,
-            zoneHouseId = zoneHouseId,
-            isBattleground = (IsActiveWorldBattleground and IsActiveWorldBattleground()) and true or false,
-            isImperialCity = (IsInImperialCity and IsInImperialCity()) and true or false,
-            isCyrodiil = (IsInCyrodiil and IsInCyrodiil()) and true or false,
-            isAvAWorld = (IsPlayerInAvAWorld and IsPlayerInAvAWorld()) and true or false,
-            zoneDifficulty = GetCurrentZoneDungeonDifficulty and GetCurrentZoneDungeonDifficulty() or nil,
-            difficultyNone = DUNGEON_DIFFICULTY_NONE,
-            difficultyVeteran = DUNGEON_DIFFICULTY_VETERAN,
-            zoneId = zoneId,
-            isReviveCounterRaid = isReviveCounterRaid,
-            reviveCounter = reviveCounter,
-            raidId = raidId,
-            isEndlessDungeon = (IsInstanceEndlessDungeon and IsInstanceEndlessDungeon()) and true or false,
-            isUnitInDungeon = (IsUnitInDungeon and IsUnitInDungeon("player")) and true or false,
-        }
-    end,
-
-    getEffectiveDifficulty = function()
-        if IsUnitGrouped and IsUnitGrouped("player") then
-            if IsGroupUsingVeteranDifficulty then
-                return IsGroupUsingVeteranDifficulty() and IM.DIFF_VETERAN or IM.DIFF_NORMAL
-            end
-        else
-            if IsUnitUsingVeteranDifficulty then
-                return IsUnitUsingVeteranDifficulty("player") and IM.DIFF_VETERAN or IM.DIFF_NORMAL
-            end
-        end
-
-        if ZO_GetEffectiveDungeonDifficulty then
-            local eff = ZO_GetEffectiveDungeonDifficulty()
-            local diffVet = (DUNGEON_DIFFICULTY_VETERAN ~= nil) and DUNGEON_DIFFICULTY_VETERAN or IM.DIFF_VETERAN
-            return (eff == diffVet) and IM.DIFF_VETERAN or IM.DIFF_NORMAL
-        end
-
-        return IM.DIFF_NORMAL
-    end,
-
-    getPlayerName = function()
-        if GetUnitName then
-            return GetUnitName("player") or ""
-        end
-        return ""
-    end,
-
-    getEvents = function()
-        return {
-            ACTIVATED = EVENT_PLAYER_ACTIVATED,
-            DEACTIVATED = EVENT_PLAYER_DEACTIVATED,
-            ZONE_CHANGED = EVENT_ZONE_CHANGED,
-            VET_DIFF = EVENT_VETERAN_DIFFICULTY_CHANGED,
-            GROUP_VET_DIFF = EVENT_GROUP_VETERAN_DIFFICULTY_CHANGED,
-            GROUP_JOINED = EVENT_GROUP_MEMBER_JOINED,
-            GROUP_LEFT = EVENT_GROUP_MEMBER_LEFT,
-        }
-    end,
-}
-
-local _envAdapter = DEFAULT_ENV_ADAPTER
-
-function IM.SetEnvAdapter(adapter)
-    _envAdapter = adapter or DEFAULT_ENV_ADAPTER
-end
-
-function IM.GetEnvAdapter()
-    return _envAdapter
-end
-
-local function GetEnv()
-    return _envAdapter
-end
-
--- ============================================================================
--- Runtime Accessor (Dynamic via KRT.GetRuntime with safe ESO fallback)
--- ============================================================================
-
-local FALLBACK_RUNTIME = {
-    registerEvent = function(ns, ev, cb)
-        if ev ~= nil then
-            EVENT_MANAGER:RegisterForEvent(ns, ev, cb)
-        end
-    end,
-    unregisterEvent = function(ns, ev)
-        if ev ~= nil then
-            EVENT_MANAGER:UnregisterForEvent(ns, ev)
-        end
-    end,
-    callLater = function(fn, delayMs)
-        if zo_callLater then
-            return zo_callLater(fn, delayMs or 0)
-        end
-        return nil
-    end,
-    removeCallLater = function(handle)
-        if zo_removeCallLater and handle ~= nil then
-            zo_removeCallLater(handle)
-        end
-    end,
-    nowMs = function()
-        if GetGameTimeMilliseconds then
-            return GetGameTimeMilliseconds()
-        end
-        return 0
-    end,
-}
-
-local function GetRuntime()
-    if type(KRT.GetRuntime) == "function" then
-        local rt = KRT.GetRuntime()
-        if rt then
-            return rt
-        end
+local function ReadLocationSnapshot()
+    local reviveCounter = GetCurrentRaidStartingReviveCounters()
+    if reviveCounter <= 0 then
+        reviveCounter = GetRaidReviveCountersRemaining()
     end
-    return FALLBACK_RUNTIME
+
+    return {
+        houseOwner = GetCurrentHouseOwner(),
+        zoneHouseId = GetCurrentZoneHouseId(),
+        isBattleground = IsActiveWorldBattleground(),
+        isImperialCity = IsInImperialCity(),
+        isCyrodiil = IsInCyrodiil(),
+        isAvAWorld = IsPlayerInAvAWorld(),
+        zoneDifficulty = GetCurrentZoneDungeonDifficulty(),
+        difficultyNone = DUNGEON_DIFFICULTY_NONE,
+        difficultyVeteran = DUNGEON_DIFFICULTY_VETERAN,
+        zoneId = GetZoneId(GetUnitZoneIndex("player")),
+        isReviveCounterRaid = IsPlayerInReviveCounterRaid(),
+        reviveCounter = reviveCounter,
+        raidId = GetCurrentParticipatingRaidId(),
+        isEndlessDungeon = IsInstanceEndlessDungeon(),
+    }
+end
+
+local function ReadEffectiveDifficulty()
+    if IsUnitGrouped("player") then
+        return IsGroupUsingVeteranDifficulty() and IM.DIFF_VETERAN or IM.DIFF_NORMAL
+    end
+    return IsUnitUsingVeteranDifficulty("player") and IM.DIFF_VETERAN or IM.DIFF_NORMAL
 end
 
 -- ============================================================================
@@ -304,36 +190,23 @@ local _locationSubs = {}
 local _diffSubs = {}
 local _subCount = 0
 local _eventsRegistered = false
-local _registeredEvents = {}
 
 local _isZoning = false
 local _lastActivatedMs = nil
 local _currentDiff = nil
 
-local function ReadEffectiveDifficulty()
-    local env = GetEnv()
-    if env and env.getEffectiveDifficulty then
-        local diff = env.getEffectiveDifficulty()
-        if diff == IM.DIFF_VETERAN then
-            return IM.DIFF_VETERAN
-        end
-    end
-    return IM.DIFF_NORMAL
-end
-
-local function CancelSubTimer(sub, rt)
+local function CancelSubTimer(sub)
     sub.timerNonce = (sub.timerNonce or 0) + 1
     if sub.timerHandle ~= nil then
         local handle = sub.timerHandle
         sub.timerHandle = nil
-        rt.removeCallLater(handle)
+        zo_removeCallLater(handle)
     end
 end
 
 local function CancelAllDiffTimers()
-    local rt = GetRuntime()
     for _, sub in pairs(_diffSubs) do
-        CancelSubTimer(sub, rt)
+        CancelSubTimer(sub)
     end
 end
 
@@ -356,19 +229,13 @@ local function NotifyLocationSubs(reason)
     end
 end
 
-local function IsLocalGroupMemberEvent(memberName, arg3, isLocalPlayer)
-    if isLocalPlayer == true or arg3 == true then
+local function IsLocalGroupMemberEvent(memberName, isLocalPlayer)
+    if isLocalPlayer == true then
         return true
     end
     if type(memberName) == "string" and memberName ~= "" then
-        local env = GetEnv()
-        local playerName
-        if env and env.getPlayerName then
-            playerName = env.getPlayerName()
-        elseif GetUnitName then
-            playerName = GetUnitName("player")
-        end
-        if type(playerName) == "string" and playerName ~= "" and memberName == playerName then
+        local playerName = GetUnitName("player")
+        if playerName ~= "" and memberName == playerName then
             return true
         end
     end
@@ -385,9 +252,8 @@ local function OnPlayerDeactivated()
 end
 
 local function OnPlayerActivated()
-    local rt = GetRuntime()
     _isZoning = false
-    _lastActivatedMs = rt.nowMs()
+    _lastActivatedMs = GetGameTimeMilliseconds()
     _currentDiff = ReadEffectiveDifficulty()
     CancelAllDiffTimers()
     NotifyLocationSubs("activated")
@@ -397,8 +263,8 @@ local function OnZoneChanged()
     NotifyLocationSubs("zone_changed")
 end
 
-local function OnGroupMemberChanged(_, memberName, arg3, isLocalPlayer)
-    if IsLocalGroupMemberEvent(memberName, arg3, isLocalPlayer) then
+local function OnGroupMemberChanged(_, memberName, _, isLocalPlayer)
+    if IsLocalGroupMemberEvent(memberName, isLocalPlayer) then
         _currentDiff = ReadEffectiveDifficulty()
     end
 end
@@ -430,8 +296,7 @@ local function HandleDifficultyChanged(isVetFlag)
         return
     end
 
-    local rt = GetRuntime()
-    local now = rt.nowMs()
+    local now = GetGameTimeMilliseconds()
     local snapshot = {}
     for _, sub in pairs(_diffSubs) do
         snapshot[#snapshot + 1] = sub
@@ -446,10 +311,10 @@ local function HandleDifficultyChanged(isVetFlag)
 
             if not inGrace then
                 if sub.debounceMs > 0 then
-                    CancelSubTimer(sub, rt)
+                    CancelSubTimer(sub)
                     local myNonce = sub.timerNonce
                     local fired = false
-                    local handle = rt.callLater(function()
+                    local handle = zo_callLater(function()
                         fired = true
                         if not sub.active or sub.timerNonce ~= myNonce then
                             return
@@ -491,56 +356,35 @@ end
 -- ============================================================================
 
 local EVENT_SPECS = {
-    { key = "ACTIVATED",      ns = "KRT_InstanceMonitor_Activated",    handler = OnPlayerActivated },
-    { key = "DEACTIVATED",    ns = "KRT_InstanceMonitor_Deactivated",  handler = OnPlayerDeactivated },
-    { key = "ZONE_CHANGED",   ns = "KRT_InstanceMonitor_ZoneChanged",  handler = OnZoneChanged },
-    { key = "VET_DIFF",       ns = "KRT_InstanceMonitor_VetDiff",      handler = OnVetDifficultyChanged },
-    { key = "GROUP_VET_DIFF", ns = "KRT_InstanceMonitor_GroupVetDiff", handler = OnGroupVetDifficultyChanged },
-    { key = "GROUP_JOINED",   ns = "KRT_InstanceMonitor_GroupJoined",  handler = OnGroupMemberChanged },
-    { key = "GROUP_LEFT",     ns = "KRT_InstanceMonitor_GroupLeft",    handler = OnGroupMemberChanged },
+    { event = EVENT_PLAYER_ACTIVATED,                 ns = "KRT_InstanceMonitor_Activated",    handler = OnPlayerActivated },
+    { event = EVENT_PLAYER_DEACTIVATED,               ns = "KRT_InstanceMonitor_Deactivated",  handler = OnPlayerDeactivated },
+    { event = EVENT_ZONE_CHANGED,                     ns = "KRT_InstanceMonitor_ZoneChanged",  handler = OnZoneChanged },
+    { event = EVENT_VETERAN_DIFFICULTY_CHANGED,       ns = "KRT_InstanceMonitor_VetDiff",      handler = OnVetDifficultyChanged },
+    { event = EVENT_GROUP_VETERAN_DIFFICULTY_CHANGED, ns = "KRT_InstanceMonitor_GroupVetDiff", handler = OnGroupVetDifficultyChanged },
+    { event = EVENT_GROUP_MEMBER_JOINED,              ns = "KRT_InstanceMonitor_GroupJoined",  handler = OnGroupMemberChanged },
+    { event = EVENT_GROUP_MEMBER_LEFT,                ns = "KRT_InstanceMonitor_GroupLeft",    handler = OnGroupMemberChanged },
 }
 
 local function RegisterEvents()
-    if _eventsRegistered then
-        return
-    end
+    if _eventsRegistered then return end
     _eventsRegistered = true
-
     _currentDiff = ReadEffectiveDifficulty()
 
-    local env = GetEnv()
-    local events = env and env.getEvents and env.getEvents()
-    if type(events) ~= "table" then
-        return
-    end
-
-    local rt = GetRuntime()
     for i = 1, #EVENT_SPECS do
         local spec = EVENT_SPECS[i]
-        local code = events[spec.key]
-        if code ~= nil then
-            rt.registerEvent(spec.ns, code, spec.handler)
-            _registeredEvents[#_registeredEvents + 1] = {
-                ns = spec.ns,
-                code = code,
-            }
-        end
+        EVENT_MANAGER:RegisterForEvent(spec.ns, spec.event, spec.handler)
     end
 end
 
 local function UnregisterEvents()
     CancelAllDiffTimers()
-    if not _eventsRegistered then
-        return
-    end
+    if not _eventsRegistered then return end
     _eventsRegistered = false
 
-    local rt = GetRuntime()
-    for i = 1, #_registeredEvents do
-        local entry = _registeredEvents[i]
-        rt.unregisterEvent(entry.ns, entry.code)
+    for i = 1, #EVENT_SPECS do
+        local spec = EVENT_SPECS[i]
+        EVENT_MANAGER:UnregisterForEvent(spec.ns, spec.event)
     end
-    _registeredEvents = {}
 end
 
 local function IncrementSubscribers()
@@ -552,9 +396,7 @@ local function IncrementSubscribers()
 end
 
 local function DecrementSubscribers()
-    if _subCount <= 0 then
-        return
-    end
+    if _subCount <= 0 then return end
     _subCount = _subCount - 1
     if _subCount == 0 then
         UnregisterEvents()
@@ -567,12 +409,6 @@ end
 
 local function NoOp() end
 
---- Subscribes to location/zone/difficulty change notifications.
--- Callback receives (locType, isVet, reason) where reason is
--- "activated" | "zone_changed" | "difficulty_changed".
--- @param id any unique subscriber key
--- @param fn function
--- @return function idempotent unsubscribe function
 function IM.SubscribeLocation(id, fn)
     if id == nil or type(fn) ~= "function" then
         return NoOp
@@ -593,9 +429,7 @@ function IM.SubscribeLocation(id, fn)
     _locationSubs[id] = entry
 
     return function()
-        if not entry.active then
-            return
-        end
+        if not entry.active then return end
         entry.active = false
         if _locationSubs[id] == entry then
             _locationSubs[id] = nil
@@ -604,12 +438,6 @@ function IM.SubscribeLocation(id, fn)
     end
 end
 
---- Subscribes to deduplicated, zoning-aware difficulty-reset notifications.
--- Callback receives (newDiff, prevDiff) using IM.DIFF_NORMAL / IM.DIFF_VETERAN.
--- @param id any unique subscriber key
--- @param fn function
--- @param opts table|nil { debounceMs = 0, activationGraceMs = 0 }
--- @return function idempotent unsubscribe function (cancels any pending timer)
 function IM.SubscribeDifficultyReset(id, fn, opts)
     if id == nil or type(fn) ~= "function" then
         return NoOp
@@ -618,7 +446,7 @@ function IM.SubscribeDifficultyReset(id, fn, opts)
     local options = (type(opts) == "table") and opts or {}
     local existing = _diffSubs[id]
     if existing then
-        CancelSubTimer(existing, GetRuntime())
+        CancelSubTimer(existing)
         existing.active = false
     else
         IncrementSubscribers()
@@ -636,11 +464,9 @@ function IM.SubscribeDifficultyReset(id, fn, opts)
     _diffSubs[id] = entry
 
     return function()
-        if not entry.active then
-            return
-        end
+        if not entry.active then return end
         entry.active = false
-        CancelSubTimer(entry, GetRuntime())
+        CancelSubTimer(entry)
         if _diffSubs[id] == entry then
             _diffSubs[id] = nil
             DecrementSubscribers()
@@ -648,34 +474,23 @@ function IM.SubscribeDifficultyReset(id, fn, opts)
     end
 end
 
---- Reads the current location snapshot from the active env adapter and classifies it.
--- @return string locType, boolean isVet
 function IM.GetCurrentLocation()
-    local env = GetEnv()
-    local snapshot = env and env.readLocationSnapshot and env.readLocationSnapshot()
-    return IM.ClassifyLocation(snapshot)
+    return IM.ClassifyLocation(ReadLocationSnapshot())
 end
 
---- Returns true if the player's current location classifies as a Trial.
--- @return boolean
 function IM.IsTrial()
     local locType = IM.GetCurrentLocation()
     return locType == IM.LOC_TRIAL
 end
 
---- Returns the player's effective dungeon difficulty (IM.DIFF_NORMAL | IM.DIFF_VETERAN).
--- @return number
 function IM.GetEffectiveDifficulty()
     return ReadEffectiveDifficulty()
 end
 
---- Returns true while between EVENT_PLAYER_DEACTIVATED and EVENT_PLAYER_ACTIVATED.
--- @return boolean
 function IM.IsZoning()
     return _isZoning == true
 end
 
---- Unregisters all events, cancels pending timers, clears all subscribers, and resets internal state.
 function IM.Reset()
     CancelAllDiffTimers()
 

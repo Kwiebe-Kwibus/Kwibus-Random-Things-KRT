@@ -20,7 +20,8 @@ local DEFAULTS = {
     },
 }
 
-local BARS_TO_CHECK = { 0, 1 } -- Front bar (0) and Back bar (1)
+local BARS_TO_CHECK = { HOTBAR_CATEGORY_PRIMARY, HOTBAR_CATEGORY_BACKUP }
+local SKILLS_DEBOUNCE_KEY = "KCP_Skills"
 
 KRT.KCP = {
     id = "kcp",
@@ -37,7 +38,7 @@ KRT.KCP = {
     _isShowing = nil,
 }
 
-KRT:DefineModule(KRT.KCP)
+KRT.DefineModule(KRT.KCP)
 
 -- =========================================================
 -- Overlay
@@ -118,8 +119,7 @@ function KRT.KCP:_ComputeHasDebuff()
 end
 
 function KRT.KCP:HasDebuffCached(maxAgeMs)
-    local nowMs = (type(GetFrameTimeMilliseconds) == "function" and GetFrameTimeMilliseconds())
-        or KRT.GetRuntime().nowMs()
+    local nowMs = GetFrameTimeMilliseconds()
     if (nowMs - (self._hasDebuffAtMs or 0)) > (maxAgeMs or 120) then
         self._hasDebuff = self:_ComputeHasDebuff()
         self._hasDebuffAtMs = nowMs
@@ -133,7 +133,6 @@ function KRT.KCP:UpdateVisibility()
     if not (sv and sv.enabled and self:IsActive()) then
         self._isShowing = false
         self.overlay:Hide(true)
-        self.overlay:SyncSceneFragments({ show = false })
         return
     end
 
@@ -157,10 +156,8 @@ function KRT.KCP:UpdateVisibility()
 
     if shouldShow then
         self.overlay:Show()
-        self.overlay:SyncSceneFragments({ show = true })
     else
         self.overlay:Hide()
-        self.overlay:SyncSceneFragments({ show = false })
     end
 end
 
@@ -177,9 +174,14 @@ function KRT.KCP:OnActivate(sv)
     self:EnsureOverlay()
     self.overlay:SetEnabled(true)
 
-    local function OnSkillsChanged()
+    local function RefreshSkills()
+        if not self:IsActive() then return end
         self:UpdateSlottedState()
         self:OnCombatUpdate()
+    end
+
+    local function OnSkillsChanged()
+        KRT.DebounceNextFrame(SKILLS_DEBOUNCE_KEY, RefreshSkills)
     end
 
     self:RegisterEvent(EVENT_ACTION_SLOTS_FULL_UPDATE, OnSkillsChanged)
@@ -218,6 +220,7 @@ function KRT.KCP:OnActivate(sv)
 end
 
 function KRT.KCP:OnDeactivate()
+    KRT.CancelDebounce(SKILLS_DEBOUNCE_KEY)
     self._slotted = false
     self._hasDebuff = false
     self._hasDebuffAtMs = 0
@@ -232,18 +235,21 @@ end
 -- =========================================================
 
 function KRT.KCP:GetLAMSubmenu()
-    local overlay = self:EnsureOverlay()
     local controls = {
         {
             type = "checkbox",
             name = "Enable Module",
             getFunc = function() return self:SV().enabled end,
             setFunc = function(v) self:SetEnabled(v) end,
+            default = DEFAULTS.kcp.enabled,
             width = "full",
         },
     }
 
-    overlay:AppendPositionLAMControls(controls, {
+    KRT.Overlay.AppendPositionLAMControls(controls, {
+        getSV = function() return self:SV() end,
+        getOverlay = function() return self:EnsureOverlay() end,
+        repositionDefault = DEFAULTS.kcp.enableReposition,
         repositionTooltip = "Allows you to drag and reposition the reminder overlay.",
     })
 
@@ -254,8 +260,11 @@ function KRT.KCP:GetLAMSubmenu()
         getFunc = function() return self:SV().text end,
         setFunc = function(v)
             self:SV().text = IsNonEmptyString(v) and v or DEFAULTS.kcp.text
-            self:EnsureOverlay():ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
+            end
         end,
+        default = DEFAULTS.kcp.text,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }
@@ -269,8 +278,11 @@ function KRT.KCP:GetLAMSubmenu()
         getFunc = function() return self:SV().fontScale end,
         setFunc = function(v)
             self:SV().fontScale = v
-            self:EnsureOverlay():ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
+            end
         end,
+        default = DEFAULTS.kcp.fontScale,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }

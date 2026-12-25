@@ -1,14 +1,11 @@
 -- =============================================================================
--- Kwibus Random Things — ISI Equipment Analysis (Pure Logic)
+-- Kwibus Random Things — ISI Equipment Analysis
 -- =============================================================================
--- Pure, ESO-independent equipment analysis module for ISI:
+-- Equipment analysis module for ISI:
 --   - Unified armor & jewelry trait color coding, localization, and formatting
 --   - Multi-language set name cleaning (EN / RU / DE / FR)
 --   - Armor weight aggregation, 6-tier set categorization & sorting,
 --     location tags, viability coloring, missing gear & invalid ability warnings
---
--- Designed to run both inside ESO (using zo_* APIs when available) and
--- standalone in Lua 5.1.5 with zero ESO globals required.
 -- =============================================================================
 
 KwibusRandomThings = KwibusRandomThings or {}
@@ -21,8 +18,7 @@ local A = KRT.ISI_Analyzer
 -- Constants
 -- =========================================================
 
--- Sets with special viable piece thresholds where wearing fewer than the
--- maximum pieces is a valid build choice.
+-- Sets with special viable piece thresholds where wearing fewer than max pieces is valid.
 A.SPECIAL_SET_MIN_PIECES = {
     [163] = 1, -- Armor of the Trainee (1pc Max Health bonus)
     [548] = 1, -- Druid's Braid (1pc Max Health bonus)
@@ -32,72 +28,40 @@ A.SPECIAL_SET_MIN_PIECES = {
 }
 
 -- Unified trait hex colors (all 11 armor traits + all 11 jewelry traits).
--- ESO armor trait IDs (11..20, 25..26) and jewelry trait IDs (21..24, 27..33)
--- are completely disjoint. Resilient enum fallbacks ensure standalone support.
 A.TRAIT_HEX_COLORS = {
-    -- Armor: Core Meta Traits (High Visibility)
-    [ITEM_TRAIT_TYPE_ARMOR_DIVINES or 18]      = "FFD700", -- Radiant Gold
-    [ITEM_TRAIT_TYPE_ARMOR_INFUSED or 16]      = "00E5FF", -- Arcane Cyan
-    [ITEM_TRAIT_TYPE_ARMOR_STURDY or 11]       = "FF9900", -- Amber Orange
-    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED or 13]   = "80C8FF", -- Steel Ice Blue
-    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED or 14]  = "00FF66", -- Neon Green
+    -- Armor: Core Meta Traits
+    [ITEM_TRAIT_TYPE_ARMOR_DIVINES]      = "FFD700", -- Radiant Gold
+    [ITEM_TRAIT_TYPE_ARMOR_INFUSED]      = "00E5FF", -- Arcane Cyan
+    [ITEM_TRAIT_TYPE_ARMOR_STURDY]       = "FF9900", -- Amber Orange
+    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED]   = "80C8FF", -- Steel Ice Blue
+    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED]  = "00FF66", -- Neon Green
 
     -- Armor: Niche Combat
-    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE or 12] = "FF3344", -- Crimson Red
-    [ITEM_TRAIT_TYPE_ARMOR_PROSPEROUS or 25]   = "C678DD", -- Soft Orchid Purple
-    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED or 26]    = "C85A32", -- Copper Maroon
+    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE] = "FF3344", -- Crimson Red
+    [ITEM_TRAIT_TYPE_ARMOR_PROSPEROUS]   = "C678DD", -- Soft Orchid Purple (Invigorating)
+    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED]    = "C85A32", -- Copper Maroon
 
-    -- Armor: Progression / Economy (Muted)
-    [ITEM_TRAIT_TYPE_ARMOR_TRAINING or 15]     = "98C379", -- Muted Olive
-    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE or 20]    = "828997", -- Slate Gray
-    [ITEM_TRAIT_TYPE_ARMOR_ORNATE or 19]       = "A07A48", -- Muted Bronze
+    -- Armor: Progression / Economy
+    [ITEM_TRAIT_TYPE_ARMOR_TRAINING]     = "98C379", -- Muted Olive
+    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE]    = "828997", -- Slate Gray
+    [ITEM_TRAIT_TYPE_ARMOR_ORNATE]       = "A07A48", -- Muted Bronze
 
-    -- Jewelry: Core Meta / Combat (High Visibility)
-    [ITEM_TRAIT_TYPE_JEWELRY_BLOODTHIRSTY or 31] = "FF3344", -- Crimson Red
-    [ITEM_TRAIT_TYPE_JEWELRY_INFUSED or 33]      = "00E5FF", -- Arcane Cyan
-    [ITEM_TRAIT_TYPE_JEWELRY_HARMONY or 29]      = "C678DD", -- Soft Orchid Purple
-    [ITEM_TRAIT_TYPE_JEWELRY_TRIUNE or 30]       = "FFD700", -- Radiant Gold
-    [ITEM_TRAIT_TYPE_JEWELRY_SWIFT or 28]        = "00FF66", -- Neon Green
+    -- Jewelry: Core Meta / Combat
+    [ITEM_TRAIT_TYPE_JEWELRY_BLOODTHIRSTY] = "FF3344", -- Crimson Red
+    [ITEM_TRAIT_TYPE_JEWELRY_INFUSED]      = "00E5FF", -- Arcane Cyan
+    [ITEM_TRAIT_TYPE_JEWELRY_HARMONY]      = "C678DD", -- Soft Orchid Purple
+    [ITEM_TRAIT_TYPE_JEWELRY_TRIUNE]       = "FFD700", -- Radiant Gold
+    [ITEM_TRAIT_TYPE_JEWELRY_SWIFT]        = "00FF66", -- Neon Green
 
     -- Jewelry: Resources
-    [ITEM_TRAIT_TYPE_JEWELRY_ARCANE or 22]       = "4FC3F7", -- Magicka Blue
-    [ITEM_TRAIT_TYPE_JEWELRY_ROBUST or 23]       = "FF9900", -- Stamina Amber
-    [ITEM_TRAIT_TYPE_JEWELRY_HEALTHY or 21]      = "98C379", -- Health Green
+    [ITEM_TRAIT_TYPE_JEWELRY_ARCANE]       = "4FC3F7", -- Magicka Blue
+    [ITEM_TRAIT_TYPE_JEWELRY_ROBUST]       = "FF9900", -- Stamina Amber
+    [ITEM_TRAIT_TYPE_JEWELRY_HEALTHY]      = "98C379", -- Health Green
 
-    -- Jewelry: Non-useful / Progression / Economy (Muted)
-    [ITEM_TRAIT_TYPE_JEWELRY_PROTECTIVE or 32]   = "828997", -- Slate Gray (Off-meta)
-    [ITEM_TRAIT_TYPE_JEWELRY_INTRICATE or 27]    = "828997", -- Slate Gray
-    [ITEM_TRAIT_TYPE_JEWELRY_ORNATE or 24]       = "A07A48", -- Muted Bronze
-}
-
--- Unified fallback English names (all 11 armor traits + all 11 jewelry traits)
--- used when SI_ITEMTRAITTYPE lookup is unavailable.
-A.TRAIT_FALLBACK_NAMES = {
-    -- Armor
-    [ITEM_TRAIT_TYPE_ARMOR_DIVINES or 18]      = "Divines",
-    [ITEM_TRAIT_TYPE_ARMOR_INFUSED or 16]      = "Infused",
-    [ITEM_TRAIT_TYPE_ARMOR_STURDY or 11]       = "Sturdy",
-    [ITEM_TRAIT_TYPE_ARMOR_REINFORCED or 13]   = "Reinforced",
-    [ITEM_TRAIT_TYPE_ARMOR_WELL_FITTED or 14]  = "Well-fitted",
-    [ITEM_TRAIT_TYPE_ARMOR_IMPENETRABLE or 12] = "Impenetrable",
-    [ITEM_TRAIT_TYPE_ARMOR_PROSPEROUS or 25]   = "Invigorating",
-    [ITEM_TRAIT_TYPE_ARMOR_NIRNHONED or 26]    = "Nirnhoned",
-    [ITEM_TRAIT_TYPE_ARMOR_TRAINING or 15]     = "Training",
-    [ITEM_TRAIT_TYPE_ARMOR_INTRICATE or 20]    = "Intricate",
-    [ITEM_TRAIT_TYPE_ARMOR_ORNATE or 19]       = "Ornate",
-
-    -- Jewelry
-    [ITEM_TRAIT_TYPE_JEWELRY_ARCANE or 22]       = "Arcane",
-    [ITEM_TRAIT_TYPE_JEWELRY_ROBUST or 23]       = "Robust",
-    [ITEM_TRAIT_TYPE_JEWELRY_HEALTHY or 21]      = "Healthy",
-    [ITEM_TRAIT_TYPE_JEWELRY_BLOODTHIRSTY or 31] = "Bloodthirsty",
-    [ITEM_TRAIT_TYPE_JEWELRY_HARMONY or 29]      = "Harmony",
-    [ITEM_TRAIT_TYPE_JEWELRY_INFUSED or 33]      = "Infused",
-    [ITEM_TRAIT_TYPE_JEWELRY_TRIUNE or 30]       = "Triune",
-    [ITEM_TRAIT_TYPE_JEWELRY_SWIFT or 28]        = "Swift",
-    [ITEM_TRAIT_TYPE_JEWELRY_PROTECTIVE or 32]   = "Protective",
-    [ITEM_TRAIT_TYPE_JEWELRY_INTRICATE or 27]    = "Intricate",
-    [ITEM_TRAIT_TYPE_JEWELRY_ORNATE or 24]       = "Ornate",
+    -- Jewelry: Progression / Economy
+    [ITEM_TRAIT_TYPE_JEWELRY_PROTECTIVE]   = "828997", -- Slate Gray
+    [ITEM_TRAIT_TYPE_JEWELRY_INTRICATE]    = "828997", -- Slate Gray
+    [ITEM_TRAIT_TYPE_JEWELRY_ORNATE]       = "A07A48", -- Muted Bronze
 }
 
 -- Multi-language cleaning patterns for "Perfected" prefix/suffix (EN / RU / DE / FR).
@@ -105,7 +69,7 @@ A.PERFECTED_PATTERNS = {
     -- English
     "^Perfected%s+",
     "%s+Perfected$",
-    -- Russian (Совершенный, Совершенная, Совершенное, Совершенные)
+    -- Russian
     "^Совершенный%s+",
     "^Совершенная%s+",
     "^Совершенное%s+",
@@ -126,25 +90,16 @@ A.PERFECTED_PATTERNS = {
 }
 
 -- =========================================================
--- Internal Pure Lua Utilities (UTF-8, Trimming, Table Clear)
+-- Internal Array/Pool Helpers
 -- =========================================================
 
-local function clearTable(t)
-    if not t then return end
-    for k in pairs(t) do
-        t[k] = nil
-    end
-end
-
 local function clearArray(arr)
-    if not arr then return end
     for i = #arr, 1, -1 do
         arr[i] = nil
     end
 end
 
 local function drainArrayToPool(arr, pool)
-    if not arr then return end
     for i = #arr, 1, -1 do
         local item = arr[i]
         arr[i] = nil
@@ -152,80 +107,6 @@ local function drainArrayToPool(arr, pool)
             pool[#pool + 1] = item
         end
     end
-end
-
-local function trimString(s)
-    if not s or s == "" then return "" end
-    if zo_strtrim then
-        return zo_strtrim(s)
-    end
-    return (s:gsub("^%s*(.-)%s*$", "%1"))
-end
-
-local function utf8CharSize(b)
-    if not b then return 0 end
-    if b < 0x80 then
-        return 1
-    elseif b >= 0xC0 and b < 0xE0 then
-        return 2
-    elseif b >= 0xE0 and b < 0xF0 then
-        return 3
-    elseif b >= 0xF0 and b < 0xF8 then
-        return 4
-    end
-    return 1
-end
-
-local function utf8Len(s)
-    if not s or s == "" then return 0 end
-    if zo_strlen then
-        return zo_strlen(s)
-    end
-    local len = 0
-    local i = 1
-    local n = #s
-    while i <= n do
-        len = len + 1
-        i = i + utf8CharSize(string.byte(s, i))
-    end
-    return len
-end
-
-local function utf8Sub(s, startChar, endChar)
-    if not s or s == "" then return "" end
-    if zo_strsub then
-        return zo_strsub(s, startChar, endChar)
-    end
-    startChar = startChar or 1
-    if startChar < 0 or (endChar and endChar < 0) then
-        local total = utf8Len(s)
-        if startChar < 0 then startChar = total + startChar + 1 end
-        if endChar and endChar < 0 then endChar = total + endChar + 1 end
-    end
-    if startChar < 1 then startChar = 1 end
-    if endChar and endChar < startChar then return "" end
-
-    local n = #s
-    local i = 1
-    local charIdx = 0
-    local startByte = nil
-    local endByte = n
-
-    while i <= n do
-        charIdx = charIdx + 1
-        local step = utf8CharSize(string.byte(s, i))
-        if charIdx == startChar then
-            startByte = i
-        end
-        if endChar and charIdx == endChar then
-            endByte = math.min(i + step - 1, n)
-            break
-        end
-        i = i + step
-    end
-
-    if not startByte then return "" end
-    return string.sub(s, startByte, endByte)
 end
 
 -- =========================================================
@@ -237,72 +118,42 @@ local _traitFullCache = {}
 local _traitShortCache = {}
 
 function A.ClearCaches()
-    clearTable(_cleanedSetNameCache)
-    clearTable(_traitFullCache)
-    clearTable(_traitShortCache)
+    ZO_ClearTable(_cleanedSetNameCache)
+    ZO_ClearTable(_traitFullCache)
+    ZO_ClearTable(_traitShortCache)
 end
 
 -- =========================================================
 -- Localization & String Formatting Helpers
 -- =========================================================
 
--- Formats localized ESO strings (removes ^m, ^f, ^p, and grammar suffixes).
-function A.FormatLocalizedString(rawName, formatFn)
+function A.FormatLocalizedString(rawName)
     if not rawName or rawName == "" then return "" end
-    if type(formatFn) == "function" then
-        return formatFn(rawName) or ""
-    end
-    if zo_strformat then
-        return zo_strformat("<<1>>", rawName)
-    end
-    return (rawName:gsub("%^%a+", ""))
+    return zo_strformat("<<1>>", rawName)
 end
 
--- Capitalizes the first letter using capFn, ESO <<C:1>>, or ASCII fallback.
-function A.CapitalizeFirstLetter(str, capFn)
+function A.CapitalizeFirstLetter(str)
     if not str or str == "" then return "" end
-    if type(capFn) == "function" then
-        return capFn(str) or ""
-    end
-    if zo_strformat then
-        return zo_strformat("<<C:1>>", str)
-    end
-    local b = string.byte(str, 1)
-    if b and b >= 97 and b <= 122 then
-        return string.char(b - 32) .. string.sub(str, 2)
-    end
-    return str
+    return zo_strformat("<<C:1>>", str)
 end
 
--- Strips localized grammar tags, bracketed tags ([Perfected] / [Совершенный]),
--- EN/RU/DE/FR Perfected prefixes/suffixes, trims whitespace, and capitalizes.
-function A.CleanSetName(rawName, formatFn, capFn)
+function A.CleanSetName(rawName)
     if not rawName or rawName == "" then return "" end
 
-    local useCache = (formatFn == nil and capFn == nil)
-    if useCache then
-        local cached = _cleanedSetNameCache[rawName]
-        if cached ~= nil then return cached end
-    end
+    local cached = _cleanedSetNameCache[rawName]
+    if cached ~= nil then return cached end
 
-    local clean = A.FormatLocalizedString(rawName, formatFn)
-
-    -- Strip bracketed tags if present: [Perfected] / [Совершенный]
+    local clean = A.FormatLocalizedString(rawName)
     clean = clean:gsub("%[%s*.-%s*%]", "")
-    clean = trimString(clean)
+    clean = zo_strtrim(clean)
 
-    -- Strip localized "Perfected" prefix/suffix patterns
     local patterns = A.PERFECTED_PATTERNS
     for i = 1, #patterns do
         clean = clean:gsub(patterns[i], "")
     end
 
-    clean = trimString(clean)
-    local result = A.CapitalizeFirstLetter(clean, capFn)
-
-    if useCache then
-        _cleanedSetNameCache[rawName] = result
-    end
+    local result = A.CapitalizeFirstLetter(zo_strtrim(clean))
+    _cleanedSetNameCache[rawName] = result
     return result
 end
 
@@ -310,72 +161,40 @@ end
 -- Unified Trait Naming, Colorization & Summary Formatting
 -- =========================================================
 
--- Retrieves (and caches when using default lookup) the full localized trait name.
-function A.GetTraitNameFull(traitType, lookupFn, formatFn)
-    local noneTrait = ITEM_TRAIT_TYPE_NONE or 0
-    if not traitType or traitType == 0 or traitType == noneTrait then
+function A.GetTraitNameFull(traitType)
+    if not traitType or traitType == 0 or traitType == ITEM_TRAIT_TYPE_NONE then
         return ""
     end
 
-    local useCache = (lookupFn == nil and formatFn == nil)
-    if useCache then
-        local cached = _traitFullCache[traitType]
-        if cached ~= nil then return cached end
-    end
+    local cached = _traitFullCache[traitType]
+    if cached ~= nil then return cached end
 
-    local rawName = nil
-    if type(lookupFn) == "function" then
-        local ok, str = pcall(lookupFn, traitType)
-        if ok and type(str) == "string" and str ~= "" then
-            rawName = str
-        end
-    elseif GetString then
-        local ok, str = pcall(GetString, "SI_ITEMTRAITTYPE", traitType)
-        if ok and type(str) == "string" and str ~= "" then
-            rawName = str
-        end
-    end
-
-    if not rawName or rawName == "" then
-        rawName = A.TRAIT_FALLBACK_NAMES[traitType]
-    end
-
-    local result = rawName and A.FormatLocalizedString(rawName, formatFn) or ""
-    if useCache then
-        _traitFullCache[traitType] = result
-    end
+    local rawName = GetString("SI_ITEMTRAITTYPE", traitType)
+    local result = (rawName ~= "") and A.FormatLocalizedString(rawName) or ""
+    _traitFullCache[traitType] = result
     return result
 end
 
--- Retrieves a short abbreviation (first word; first 4 UTF-8 chars if > 5 chars).
-function A.GetTraitShort(traitType, lookupFn, formatFn)
-    local noneTrait = ITEM_TRAIT_TYPE_NONE or 0
-    if not traitType or traitType == 0 or traitType == noneTrait then
+function A.GetTraitShort(traitType)
+    if not traitType or traitType == 0 or traitType == ITEM_TRAIT_TYPE_NONE then
         return ""
     end
 
-    local useCache = (lookupFn == nil and formatFn == nil)
-    if useCache then
-        local cached = _traitShortCache[traitType]
-        if cached ~= nil then return cached end
-    end
+    local cached = _traitShortCache[traitType]
+    if cached ~= nil then return cached end
 
-    local full = A.GetTraitNameFull(traitType, lookupFn, formatFn)
+    local full = A.GetTraitNameFull(traitType)
     if full == "" then
-        if useCache then _traitShortCache[traitType] = "" end
+        _traitShortCache[traitType] = ""
         return ""
     end
 
     local firstWord = full:match("^(%S+)") or full
-    local result = (utf8Len(firstWord) > 5) and utf8Sub(firstWord, 1, 4) or firstWord
-
-    if useCache then
-        _traitShortCache[traitType] = result
-    end
+    local result = (zo_strlen(firstWord) > 5) and zo_strsub(firstWord, 1, 4) or firstWord
+    _traitShortCache[traitType] = result
     return result
 end
 
--- Wraps trait text in its ESO hex color tag when defined in TRAIT_HEX_COLORS.
 function A.ColorizeTrait(traitType, text)
     if not traitType or not text or text == "" then
         return text or ""
@@ -389,8 +208,6 @@ end
 
 local _scratchFormatParts = {}
 
--- Unified summary formatter for both armor and jewelry trait lists.
--- opts = { colorCoded = true, maxShownWhenMany = nil, lookupFn = nil, formatFn = nil }
 function A.FormatTraitSummary(traitsList, opts)
     if not traitsList or #traitsList == 0 then
         return ""
@@ -409,40 +226,33 @@ function A.FormatTraitSummary(traitsList, opts)
 
     local colorCoded = (not opts) or (opts.colorCoded ~= false)
     local maxShownWhenMany = opts and opts.maxShownWhenMany or nil
-    local lookupFn = opts and opts.lookupFn or nil
-    local formatFn = opts and opts.formatFn or nil
-
     local useShort = (distinct > 2)
-    local parts = (lookupFn == nil and formatFn == nil) and _scratchFormatParts or {}
-    clearArray(parts)
+
+    clearArray(_scratchFormatParts)
 
     local shown = 0
     for i = 1, #traitsList do
         local t = traitsList[i]
         if t and t.count and t.count > 0 then
-            local label = useShort
-                and A.GetTraitShort(t.traitType, lookupFn, formatFn)
-                or A.GetTraitNameFull(t.traitType, lookupFn, formatFn)
+            local label = useShort and A.GetTraitShort(t.traitType) or A.GetTraitNameFull(t.traitType)
             if colorCoded then
                 label = A.ColorizeTrait(t.traitType, label)
             end
             shown = shown + 1
-            parts[shown] = string.format("%dx %s", t.count, label)
+            _scratchFormatParts[shown] = string.format("%dx %s", t.count, label)
             if useShort and maxShownWhenMany and shown >= maxShownWhenMany then
                 break
             end
         end
     end
 
-    local text = table.concat(parts, ", ")
-    if parts == _scratchFormatParts then
-        clearArray(_scratchFormatParts)
-    end
+    local text = table.concat(_scratchFormatParts, ", ")
+    clearArray(_scratchFormatParts)
     return text
 end
 
 -- =========================================================
--- Core Pure Equipment Analysis Engine
+-- Core Equipment Analysis Engine
 -- =========================================================
 
 local _scratchArmorTraitsMap = {}
@@ -453,31 +263,21 @@ local _recycleJewelryTraits = {}
 local _recycleSets = {}
 local _scratchFormatOpts = {}
 
-local _activeSortLookupFn = nil
-local _activeSortFormatFn = nil
-
 local function sortTraitsComparator(a, b)
     if a.count ~= b.count then
         return a.count > b.count
     end
-    local an = A.GetTraitShort(a.traitType, _activeSortLookupFn, _activeSortFormatFn)
-    local bn = A.GetTraitShort(b.traitType, _activeSortLookupFn, _activeSortFormatFn)
+    local an = A.GetTraitShort(a.traitType)
+    local bn = A.GetTraitShort(b.traitType)
     if an ~= bn then
         return an < bn
     end
     return (a.traitType or 0) < (b.traitType or 0)
 end
 
-local function sortTraitList(list, lookupFn, formatFn)
+local function sortTraitList(list)
     if #list <= 1 then return end
-    _activeSortLookupFn = lookupFn
-    _activeSortFormatFn = formatFn
-    local ok, err = pcall(table.sort, list, sortTraitsComparator)
-    _activeSortLookupFn = nil
-    _activeSortFormatFn = nil
-    if not ok then
-        error(err)
-    end
+    table.sort(list, sortTraitsComparator)
 end
 
 local function sortSetsComparator(a, b)
@@ -501,12 +301,12 @@ local function sortSetsComparator(a, b)
     return (a.id or 0) < (b.id or 0)
 end
 
-local function getOrCreateSetEntry(setId, rawSetName, setMax, formatFn, capFn)
+local function getOrCreateSetEntry(setId, rawSetName, setMax)
     local entry = _scratchSetsById[setId]
     if not entry then
         entry = table.remove(_recycleSets) or {}
         entry.id = setId
-        entry.name = A.CleanSetName(rawSetName, formatFn, capFn)
+        entry.name = A.CleanSetName(rawSetName)
         entry.max = setMax or 0
         entry.num = 0
         entry.bodyNum = 0
@@ -527,7 +327,7 @@ local function getOrCreateSetEntry(setId, rawSetName, setMax, formatFn, capFn)
         _scratchSetsById[setId] = entry
     else
         if entry.name == "" and rawSetName and rawSetName ~= "" then
-            entry.name = A.CleanSetName(rawSetName, formatFn, capFn)
+            entry.name = A.CleanSetName(rawSetName)
         end
         if (entry.max or 0) == 0 and setMax and setMax > 0 then
             entry.max = setMax
@@ -536,12 +336,12 @@ local function getOrCreateSetEntry(setId, rawSetName, setMax, formatFn, capFn)
     return entry
 end
 
-local function processWeaponSlot(slot, isBack, formatFn, capFn)
+local function processWeaponSlot(slot, isBack)
     if not slot or not slot.hasItem then return end
     local setId = slot.setId
     if not setId or setId == 0 then return end
 
-    local entry = getOrCreateSetEntry(setId, slot.setName, slot.setMax, formatFn, capFn)
+    local entry = getOrCreateSetEntry(setId, slot.setName, slot.setMax)
     local pieces = slot.isTwoHanded and 2 or 1
     if isBack then
         entry.backWeaponNum = entry.backWeaponNum + pieces
@@ -550,9 +350,6 @@ local function processWeaponSlot(slot, isBack, formatFn, capFn)
     end
 end
 
--- Analyzes a pure equipment snapshot and returns structured weights, traits,
--- categorized/sorted sets, missing slots, and formatted warning text.
--- Optionally reuses `resultOut` (and its sub-tables/entries) to minimize GC.
 function A.AnalyzeEquipment(snapshot, options, resultOut)
     snapshot = snapshot or {}
     options = options or {}
@@ -564,20 +361,14 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
     local showLocationTags        = (options.showLocationTags ~= false)
     local showMissingGearWarning  = (options.showMissingGearWarning ~= false)
     local showAbilityWarning      = (options.showAbilityWarning ~= false)
-    local traitLookupFn           = options.traitLookupFn
-    local formatLocalizedFn       = options.formatLocalizedFn
-    local capitalizeFn            = options.capitalizeFn
-    local noneTrait               = ITEM_TRAIT_TYPE_NONE or 0
 
-    -- Reset scratch state
-    clearTable(_scratchArmorTraitsMap)
-    clearTable(_scratchJewelryTraitsMap)
-    clearTable(_scratchSetsById)
+    ZO_ClearTable(_scratchArmorTraitsMap)
+    ZO_ClearTable(_scratchJewelryTraitsMap)
+    ZO_ClearTable(_scratchSetsById)
     clearArray(_recycleArmorTraits)
     clearArray(_recycleJewelryTraits)
     clearArray(_recycleSets)
 
-    -- Prepare output container (reuse in place when resultOut is provided)
     local reuse = (type(resultOut) == "table")
     local res = reuse and resultOut or {}
 
@@ -632,7 +423,7 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         res.warnings = warnings
     end
 
-    -- 1. Armor slots: weights, traits, body set pieces, missing slots
+    -- 1. Armor slots
     local armor = snapshot.armor
     if armor then
         for i = 1, #armor do
@@ -649,13 +440,13 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
                     end
 
                     local traitType = slot.traitType
-                    if traitType and traitType ~= 0 and traitType ~= noneTrait then
+                    if traitType and traitType ~= 0 and traitType ~= ITEM_TRAIT_TYPE_NONE then
                         _scratchArmorTraitsMap[traitType] = (_scratchArmorTraitsMap[traitType] or 0) + 1
                     end
 
                     local setId = slot.setId
                     if setId and setId ~= 0 then
-                        local entry = getOrCreateSetEntry(setId, slot.setName, slot.setMax, formatLocalizedFn, capitalizeFn)
+                        local entry = getOrCreateSetEntry(setId, slot.setName, slot.setMax)
                         entry.bodyNum = entry.bodyNum + 1
                         if slot.isHead then entry.hasHead = true end
                         if slot.isShoulder then entry.hasShoulder = true end
@@ -667,7 +458,7 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         end
     end
 
-    -- 2. Jewelry slots: traits, body set pieces, missing slots
+    -- 2. Jewelry slots
     local jewelry = snapshot.jewelry
     if jewelry then
         for i = 1, #jewelry do
@@ -675,13 +466,13 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
             if slot then
                 if slot.hasItem then
                     local traitType = slot.traitType
-                    if traitType and traitType ~= 0 and traitType ~= noneTrait then
+                    if traitType and traitType ~= 0 and traitType ~= ITEM_TRAIT_TYPE_NONE then
                         _scratchJewelryTraitsMap[traitType] = (_scratchJewelryTraitsMap[traitType] or 0) + 1
                     end
 
                     local setId = slot.setId
                     if setId and setId ~= 0 then
-                        local entry = getOrCreateSetEntry(setId, slot.setName, slot.setMax, formatLocalizedFn, capitalizeFn)
+                        local entry = getOrCreateSetEntry(setId, slot.setName, slot.setMax)
                         entry.bodyNum = entry.bodyNum + 1
                     end
                 else
@@ -691,17 +482,17 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         end
     end
 
-    -- 3. Weapon slots: front/back bar set pieces & missing weapon checks
+    -- 3. Weapon slots
     local weapons   = snapshot.weapons
     local frontMain = weapons and weapons.frontMain
     local frontOff  = weapons and weapons.frontOff
     local backMain  = weapons and weapons.backMain
     local backOff   = weapons and weapons.backOff
 
-    processWeaponSlot(frontMain, false, formatLocalizedFn, capitalizeFn)
-    processWeaponSlot(frontOff, false, formatLocalizedFn, capitalizeFn)
-    processWeaponSlot(backMain, true, formatLocalizedFn, capitalizeFn)
-    processWeaponSlot(backOff, true, formatLocalizedFn, capitalizeFn)
+    processWeaponSlot(frontMain, false)
+    processWeaponSlot(frontOff, false)
+    processWeaponSlot(backMain, true)
+    processWeaponSlot(backOff, true)
 
     local fbMainHas = frontMain and frontMain.hasItem
     local fbMain2H  = fbMainHas and frontMain.isTwoHanded
@@ -724,7 +515,7 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         entry.count = count
         armorTraits[#armorTraits + 1] = entry
     end
-    sortTraitList(armorTraits, traitLookupFn, formatLocalizedFn)
+    sortTraitList(armorTraits)
 
     for traitType, count in pairs(_scratchJewelryTraitsMap) do
         local entry = table.remove(_recycleJewelryTraits) or {}
@@ -732,13 +523,11 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         entry.count = count
         jewelryTraits[#jewelryTraits + 1] = entry
     end
-    sortTraitList(jewelryTraits, traitLookupFn, formatLocalizedFn)
+    sortTraitList(jewelryTraits)
 
     if showArmorTraits then
         _scratchFormatOpts.colorCoded = colorCodedTraits
         _scratchFormatOpts.maxShownWhenMany = 4
-        _scratchFormatOpts.lookupFn = traitLookupFn
-        _scratchFormatOpts.formatFn = formatLocalizedFn
         res.armorTraitsText = A.FormatTraitSummary(armorTraits, _scratchFormatOpts)
     else
         res.armorTraitsText = ""
@@ -747,14 +536,10 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
     if showJewelryTraits then
         _scratchFormatOpts.colorCoded = colorCodedJewelryTraits
         _scratchFormatOpts.maxShownWhenMany = nil
-        _scratchFormatOpts.lookupFn = traitLookupFn
-        _scratchFormatOpts.formatFn = formatLocalizedFn
         res.jewelryTraitsText = A.FormatTraitSummary(jewelryTraits, _scratchFormatOpts)
     else
         res.jewelryTraitsText = ""
     end
-    _scratchFormatOpts.lookupFn = nil
-    _scratchFormatOpts.formatFn = nil
 
     -- 5. Categorize, tag, color-check & sort sets
     local specialMin = A.SPECIAL_SET_MIN_PIECES
@@ -777,7 +562,6 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         entry.hasFrontWeapon = hasFrontWeapon
         entry.hasBackWeapon  = hasBackWeapon
 
-        -- 6-tier categorization
         if max == 2 and (entry.hasHead or entry.hasShoulder) then
             entry.sortCategory = 1 -- Monster Set
             entry.sortSub      = entry.hasHead and 1 or 2
@@ -798,7 +582,6 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
             entry.sortSub      = 9
         end
 
-        -- Location tag
         local locationTag
         if hasFrontWeapon and hasBackWeapon then
             locationTag = "(wp)"
@@ -816,7 +599,6 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
             and ("|c00FFFF" .. locationTag .. "|r")
             or ""
 
-        -- Viable / active piece threshold coloring
         local minPieces         = specialMin[entry.id]
         local isComplete        = (max > 0 and num >= max)
         local isSpecialGreen    = (minPieces ~= nil and num >= minPieces)
@@ -824,13 +606,12 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
         entry.isGreen           = isComplete or isSpecialGreen or isMonsterOneOfTwo
 
         entry.countText = string.format("%d/%d", num, max)
-
         sets[#sets + 1] = entry
     end
 
     table.sort(sets, sortSetsComparator)
 
-    -- 6. Warnings (invalid abilities & missing gear)
+    -- 6. Warnings
     if showAbilityWarning and (snapshot.invalidFrontAbility or snapshot.invalidBackAbility) then
         if snapshot.invalidFrontAbility and snapshot.invalidBackAbility then
             warnings[#warnings + 1] = "Invalid ability! (FB, BB)"
@@ -854,10 +635,9 @@ function A.AnalyzeEquipment(snapshot, options, resultOut)
 
     res.warningText = (#warnings > 0) and table.concat(warnings, "\n") or ""
 
-    -- Release scratch references
-    clearTable(_scratchArmorTraitsMap)
-    clearTable(_scratchJewelryTraitsMap)
-    clearTable(_scratchSetsById)
+    ZO_ClearTable(_scratchArmorTraitsMap)
+    ZO_ClearTable(_scratchJewelryTraitsMap)
+    ZO_ClearTable(_scratchSetsById)
     clearArray(_recycleArmorTraits)
     clearArray(_recycleJewelryTraits)
     clearArray(_recycleSets)

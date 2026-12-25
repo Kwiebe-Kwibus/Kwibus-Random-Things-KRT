@@ -28,17 +28,12 @@ KRT.EAL = {
     label = nil,
     bg = nil,
     lastKnownLogState = nil,
+    _hookInstalled = false,
+    _settingEncounterLog = false,
 }
 
 local function SV()
     return KRT.EAL:SV()
-end
-
-local function IsLoggingActive()
-    if type(IsEncounterLogEnabled) == "function" then
-        return IsEncounterLogEnabled() == true
-    end
-    return false
 end
 
 local function PrintChatNotification(message)
@@ -48,9 +43,6 @@ end
 function KRT.EAL:EnsureOverlay(force)
     if self.overlay and not force then
         return self.overlay
-    end
-    if type(KRT.CreateTextOverlay) ~= "function" then
-        return nil
     end
 
     local sv = self:SV()
@@ -97,50 +89,38 @@ function KRT.EAL:EnsureOverlay(force)
     return self.overlay
 end
 
-function KRT.EAL:UpdatePollState()
-    local sv = self:SV()
-    local shouldPoll = self:IsActive() and sv ~= nil and (sv.showIndicator == true or sv.indicatorUnlocked == true)
-    if shouldPoll then
-        if not self:HasUpdate("indicatorPoll") then
-            self:RegisterUpdate("indicatorPoll", 1000, function()
-                self:OnUpdate()
-            end)
-        end
-    else
-        self:UnregisterUpdate("indicatorPoll")
-    end
-end
-
 function KRT.EAL:UpdateIndicatorState()
-    self:UpdatePollState()
-
-    local overlay = self.overlay
-    if not overlay then return end
-
     local sv = self:SV()
     if not (self:IsActive() and sv and sv.enabled) then
-        overlay:SetEnabled(false)
+        if self.overlay then
+            self.overlay:SetEnabled(false)
+        end
         return
-    end
-
-    if not overlay:IsEnabled() then
-        overlay:SetEnabled(true)
     end
 
     local unlocked = (sv.indicatorUnlocked == true)
     local visible = (sv.showIndicator == true) or unlocked
 
-    if overlay:IsRepositioning() ~= unlocked then
-        overlay:SetRepositioning(unlocked)
-    end
-
-    overlay:SyncSceneFragments({ show = visible })
-
     if not visible then
+        if self.overlay then
+            if self.overlay:IsRepositioning() then
+                self.overlay:SetRepositioning(false)
+            end
+            self.overlay:SyncSceneFragments({ show = false })
+        end
         return
     end
 
-    local isLogging = IsLoggingActive()
+    local overlay = self:EnsureOverlay()
+    if not overlay:IsEnabled() then
+        overlay:SetEnabled(true)
+    end
+    if overlay:IsRepositioning() ~= unlocked then
+        overlay:SetRepositioning(unlocked)
+    end
+    overlay:SyncSceneFragments({ show = true })
+
+    local isLogging = IsEncounterLogEnabled()
     self.lastKnownLogState = isLogging
     if isLogging then
         overlay:SetText("Logging", COLOR_LOGGING)
@@ -151,18 +131,13 @@ end
 
 function KRT.EAL:SetEncounterLog(state)
     local desired = (state == true)
-    local currentState = IsLoggingActive()
-    if currentState ~= desired then
-        if type(SetEncounterLogEnabled) == "function" then
-            SetEncounterLogEnabled(desired)
-        end
+    if IsEncounterLogEnabled() ~= desired then
+        self._settingEncounterLog = true
+        SetEncounterLogEnabled(desired)
+        self._settingEncounterLog = false
         local sv = self:SV()
         if sv and sv.chatNotifications then
-            if desired then
-                PrintChatNotification("Logging started.")
-            else
-                PrintChatNotification("Logging stopped.")
-            end
+            PrintChatNotification(desired and "Logging started." or "Logging stopped.")
         end
     end
     self:UpdateIndicatorState()
@@ -175,8 +150,7 @@ function KRT.EAL:EvaluateAndApplyLogState()
     if not IM then return end
 
     local locType, isVet = IM.GetCurrentLocation()
-    local shouldLog = IM.ShouldLogEncounter(locType, isVet, sv)
-    self:SetEncounterLog(shouldLog)
+    self:SetEncounterLog(IM.ShouldLogEncounter(locType, isVet, sv))
 end
 
 function KRT.EAL:Refresh(immediate)
@@ -205,34 +179,14 @@ function KRT.EAL:Refresh(immediate)
         self:EvaluateAndApplyLogState()
     end
 
-    -- Failsafe: Re-check 3 seconds later just in case ESO API was lagging during zone-in
+    -- Failsafe: re-check 3 seconds later in case ESO API lagged during zone-in
     self:SetTimer("failsafe", delayMs + 3000, function()
         self:EvaluateAndApplyLogState()
     end)
 end
 
-function KRT.EAL:OnUpdate()
-    local sv = self:SV()
-    if not (self:IsActive() and sv and sv.enabled) then
-        self:UnregisterUpdate("indicatorPoll")
-        return
-    end
-    if not (sv.showIndicator or sv.indicatorUnlocked) then
-        self:UnregisterUpdate("indicatorPoll")
-        return
-    end
-
-    local isLogging = IsLoggingActive()
-    if self.lastKnownLogState ~= isLogging then
-        self.lastKnownLogState = isLogging
-        self:UpdateIndicatorState()
-    end
-end
-
 function KRT.EAL:CenterIndicator(axis)
-    local overlay = self.overlay
-    if not overlay then return end
-
+    local overlay = self:EnsureOverlay()
     if axis == "horizontal" then
         overlay:ResetHorizontal()
     elseif axis == "vertical" then
@@ -241,24 +195,30 @@ function KRT.EAL:CenterIndicator(axis)
 end
 
 function KRT.EAL:OnInitialize(sv)
-    self:EnsureOverlay(true)
-    self.lastKnownLogState = IsLoggingActive()
+    self.lastKnownLogState = IsEncounterLogEnabled()
+    if not self._hookInstalled then
+        self._hookInstalled = true
+        SecurePostHook("SetEncounterLogEnabled", function()
+            if not self._settingEncounterLog and self:IsActive() then
+                self:UpdateIndicatorState()
+            end
+        end)
+    end
 end
 
 function KRT.EAL:OnActivate(sv)
-    local overlay = self:EnsureOverlay()
-    if overlay then
+    self.lastKnownLogState = IsEncounterLogEnabled()
+
+    if sv and (sv.showIndicator or sv.indicatorUnlocked) then
+        local overlay = self:EnsureOverlay()
         overlay:SetEnabled(true)
     end
 
-    self.lastKnownLogState = IsLoggingActive()
-
     local IM = KRT.InstanceMonitor
     if IM and IM.SubscribeLocation then
-        local unsub = IM.SubscribeLocation("eal", function()
+        self:TrackUnsubscriber("location", IM.SubscribeLocation("eal", function()
             self:Refresh()
-        end)
-        self:TrackUnsubscriber("location", unsub)
+        end))
     end
 
     self:UpdateIndicatorState()
@@ -304,16 +264,16 @@ function KRT.EAL:GetLAMSubmenu()
         },
     }
 
-    local overlay = self:EnsureOverlay()
-    if overlay then
-        overlay:AppendPositionLAMControls(controls, {
-            repositionName = "Enable Repositioning (Drag)",
-            repositionDefault = DEFAULTS.eal.indicatorUnlocked,
-            repositionDisabled = function() return not SV().enabled or not SV().showIndicator end,
-            resetDisabled = function() return not SV().enabled or not SV().showIndicator or not SV().indicatorUnlocked end,
-            onRepositionSet = function() self:UpdateIndicatorState() end,
-        })
-    end
+    KRT.Overlay.AppendPositionLAMControls(controls, {
+        getSV = function() return self:SV() end,
+        getOverlay = function() return self:EnsureOverlay() end,
+        svKeys = { reposition = "indicatorUnlocked" },
+        repositionName = "Enable Repositioning (Drag)",
+        repositionDefault = DEFAULTS.eal.indicatorUnlocked,
+        repositionDisabled = function() return not SV().enabled or not SV().showIndicator end,
+        resetDisabled = function() return not SV().enabled or not SV().showIndicator or not SV().indicatorUnlocked end,
+        onRepositionSet = function() self:UpdateIndicatorState() end,
+    })
 
     local trailingControls = {
         {
@@ -399,4 +359,4 @@ function KRT.EAL:GetLAMSubmenu()
     }
 end
 
-KRT:DefineModule(KRT.EAL)
+KRT.DefineModule(KRT.EAL)

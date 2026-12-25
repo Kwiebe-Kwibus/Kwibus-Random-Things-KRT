@@ -1,10 +1,9 @@
 -- =========================================================
 -- KwibusRandomThings Module: Kwibus Spaulder (KWS)
 -- =========================================================
--- Thin ESO GroupRuntime adapter + 12-row group UI panel
--- powered by KRT:DefineModule, KRT.CreateMovableFrame,
--- KRT.InstanceMonitor, KRT.KWS_RosterStore, and
--- KRT.KWS_Automation.
+-- ESO group adapter + 12-row group UI panel powered by
+-- KRT.DefineModule, KRT.CreateMovableFrame, KRT.InstanceMonitor,
+-- KRT.KWS_RosterStore, and KRT.KWS_Automation.
 -- =========================================================
 
 KwibusRandomThings = KwibusRandomThings or {}
@@ -20,14 +19,14 @@ local DEFAULTS = {
     enabled = true,
     enableAutoLead = true,
     enableChat = true,
-    useCCAGroupAutoInvite = true, -- Auto-accept group invites received after a kick or disband (CCA style)
+    useCCAGroupAutoInvite = true,
     debug = false,
     kickingPerson = "",
     actualLead = "",
     kickDelay = 2,
-    reinviteDelay = 1, -- Seconds to wait after kicked players leave before sending re-invites
+    reinviteDelay = 1,
     returnDelay = 2,
-    kalPhase = 0, -- 0 idle, 1 waiting for drop, 2 waiting for rebuild/return
+    kalPhase = 0,
     knownAccounts = {},
     profiles = {},
     lastProfile = "",
@@ -40,32 +39,29 @@ local KWSChoices = { "Select" }
 local KWSValues = { "" }
 
 -- =========================================================
--- Local ESO Helpers (Lazy Global Access for Lua 5.1 Safety)
+-- Local ESO Helpers
 -- =========================================================
 
 local function IsLocalGrouped()
-    return (IsUnitGrouped and IsUnitGrouped("player")) and true or false
+    return IsUnitGrouped("player")
 end
 
 local function IsLocalGroupLeader()
-    return IsLocalGrouped() and ((IsUnitGroupLeader and IsUnitGroupLeader("player")) and true or false)
+    return IsUnitGrouped("player") and IsUnitGroupLeader("player")
 end
 
 local function GetCurrentGroupMembers()
     local members = {}
-    local gs = (GetGroupSize and GetGroupSize()) or 0
+    local gs = GetGroupSize()
     for i = 1, gs do
-        local unitTag = GetGroupUnitTagByIndex and GetGroupUnitTagByIndex(i)
+        local unitTag = GetGroupUnitTagByIndex(i)
         if unitTag then
-            local displayName = (GetUnitDisplayName and GetUnitDisplayName(unitTag)) or ""
-            local rawCharName = (GetUnitName and GetUnitName(unitTag)) or ""
-            local charName = (zo_strformat and zo_strformat("<<1>>", rawCharName)) or rawCharName
-            local isPlayer = (AreUnitsEqual and AreUnitsEqual(unitTag, "player")) and true or false
+            local rawCharName = GetUnitName(unitTag)
             members[#members + 1] = {
                 unitTag = unitTag,
-                displayName = displayName,
-                charName = charName,
-                isPlayer = isPlayer,
+                displayName = GetUnitDisplayName(unitTag),
+                charName = zo_strformat("<<1>>", rawCharName),
+                isPlayer = AreUnitsEqual(unitTag, "player"),
             }
         end
     end
@@ -104,7 +100,7 @@ end
 -- Module Definition
 -- =========================================================
 
-local KWS = KRT:DefineModule({
+local KWS = KRT.DefineModule({
     id = "kws",
     defaults = DEFAULTS,
     store = nil,
@@ -137,7 +133,7 @@ KRT.KWS = KWS
 
 function KWS:EnsureStore()
     if not self.store then
-        self.store = KRT.KWS_RosterStore.New(function()
+        self.store = KRT.KWS_RosterStore:New(function()
             return self:SV()
         end)
     end
@@ -147,52 +143,40 @@ end
 function KWS:CreateGroupRuntime()
     return {
         nowMs = function()
-            return KRT.GetRuntime().nowMs()
+            return GetGameTimeMilliseconds()
         end,
         getMyDisplayName = function()
-            return (GetDisplayName and GetDisplayName()) or ""
+            return GetDisplayName()
         end,
         isGrouped = function()
-            return IsLocalGrouped()
+            return IsUnitGrouped("player")
         end,
         isGroupLeader = function()
-            return (IsUnitGroupLeader and IsUnitGroupLeader("player")) and true or false
+            return IsUnitGroupLeader("player")
         end,
         getGroupSize = function()
-            return (GetGroupSize and GetGroupSize()) or 0
+            return GetGroupSize()
         end,
         getGroupMembers = function()
             return GetCurrentGroupMembers()
         end,
         groupPromote = function(unitTag)
-            if GroupPromote then
-                GroupPromote(unitTag)
-            end
+            GroupPromote(unitTag)
         end,
         groupKick = function(unitTag)
-            if GroupKick then
-                GroupKick(unitTag)
-            end
+            GroupKick(unitTag)
         end,
         groupInviteByName = function(name)
-            if GroupInviteByName then
-                GroupInviteByName(name)
-            end
+            GroupInviteByName(name)
         end,
         acceptGroupInvite = function()
-            if AcceptGroupInvite then
-                AcceptGroupInvite()
-            end
+            AcceptGroupInvite()
         end,
         notice = function(msg)
-            if d then
-                d("[Kwibus Spaulder] " .. tostring(msg))
-            end
+            CHAT_ROUTER:AddSystemMessage("[Kwibus Spaulder] " .. tostring(msg))
         end,
         warn = function(msg)
-            if d then
-                d("[Kwibus Spaulder] " .. tostring(msg))
-            end
+            CHAT_ROUTER:AddSystemMessage("[Kwibus Spaulder] " .. tostring(msg))
         end,
         setTimer = function(key, delayMs, fn)
             self:SetTimer(key, delayMs, fn)
@@ -202,15 +186,6 @@ function KWS:CreateGroupRuntime()
         end,
         hasTimer = function(key)
             return self:HasTimer(key)
-        end,
-        startPoll = function(intervalMs, fn)
-            self:RegisterUpdate("kalPoll", intervalMs, fn)
-        end,
-        stopPoll = function()
-            self:UnregisterUpdate("kalPoll")
-        end,
-        hasPoll = function()
-            return self:HasUpdate("kalPoll")
         end,
     }
 end
@@ -229,8 +204,8 @@ function KWS:RebuildGroupRosterChoices()
     local store = self:EnsureStore()
     local choices, values = store:BuildChoices(GetCurrentGroupMembers(), { emptyLabel = "Select" })
 
-    KRT.ClearTable(KWSChoices)
-    KRT.ClearTable(KWSValues)
+    ZO_ClearTable(KWSChoices)
+    ZO_ClearTable(KWSValues)
 
     for i = 1, #choices do
         KWSChoices[i] = choices[i]
@@ -254,7 +229,7 @@ function KWS:SaveProfile(profileName)
 end
 
 function KWS:RegisterOverwriteDialog()
-    if self._dialogRegistered or not ZO_Dialogs_RegisterCustomDialog then return end
+    if self._dialogRegistered then return end
     self._dialogRegistered = true
 
     ZO_Dialogs_RegisterCustomDialog("KWS_CONFIRM_OVERWRITE", {
@@ -418,7 +393,7 @@ function KWS:ShouldShowUI()
     if sv.debug then
         return true
     end
-    local groupSize = IsLocalGrouped() and ((GetGroupSize and GetGroupSize()) or 0) or 0
+    local groupSize = IsLocalGrouped() and GetGroupSize() or 0
     return groupSize >= 5
 end
 
@@ -430,11 +405,11 @@ end
 KWS.ToggleFragment = KWS.SyncFragmentVisibility
 
 function KWS:EnsureUI()
-    if self.frame and self.ui and self.ui.GetNamedChild and self.ui:GetNamedChild("Title") and #self.rows == 12 then
+    if self.frame and self.ui and self.ui:GetNamedChild("Title") and #self.rows == 12 then
         return self.ui
     end
 
-    if not self.frame or not self.frame:GetControl() then
+    if not self.frame then
         self.frame = KRT.CreateMovableFrame({
             name = "KwibusSpaulderUI",
             getSV = function() return self:SV() end,
@@ -448,9 +423,8 @@ function KWS:EnsureUI()
             sceneFragment = {
                 type = "simple",
                 scenes = { "groupMenuKeyboard" },
-                onStateChange = function(oldState, newState)
-                    if (SCENE_FRAGMENT_SHOWN and newState == SCENE_FRAGMENT_SHOWN)
-                        or (SCENE_FRAGMENT_SHOWING and newState == SCENE_FRAGMENT_SHOWING) then
+                onStateChange = function(_, newState)
+                    if newState == SCENE_FRAGMENT_SHOWN or newState == SCENE_FRAGMENT_SHOWING then
                         self:UpdateUI(true)
                     end
                 end,
@@ -458,39 +432,30 @@ function KWS:EnsureUI()
         })
     end
 
-    local win = self.frame and self.frame:GetControl()
+    local win = self.frame:GetControl()
     self.ui = win
-    if not win then
-        return nil
-    end
-
-    local WM = WINDOW_MANAGER
-    if not WM then
-        return win
-    end
+    local wm = WINDOW_MANAGER
 
     if not win:GetNamedChild("Backdrop") then
-        local bg = WM:CreateControlFromVirtual("$(parent)Backdrop", win, "ZO_DefaultBackdrop")
-        if bg then bg:SetAnchorFill() end
+        local bg = wm:CreateControlFromVirtual("$(parent)Backdrop", win, "ZO_DefaultBackdrop")
+        bg:SetAnchorFill()
     end
 
     if not win:GetNamedChild("Title") then
-        local title = WM:CreateControl("$(parent)Title", win, CT_LABEL)
-        if title then
-            title:SetFont("ZoFontWinH2")
-            title:SetText("Kwibus Spaulder")
-            title:SetAnchor(TOP, win, TOP, 0, 10)
-        end
+        local title = wm:CreateControl("$(parent)Title", win, CT_LABEL)
+        title:SetFont("ZoFontWinH2")
+        title:SetText("Kwibus Spaulder")
+        title:SetAnchor(TOP, win, TOP, 0, 10)
     end
 
     for i = 1, 12 do
         local row = self.rows[i]
-        if not row or not (row.cb and row.role and row.nameLabel and row.zoneIcon) then
-            row = WM:CreateControl(nil, win, CT_CONTROL)
+        if not row then
+            row = wm:CreateControl(nil, win, CT_CONTROL)
             row:SetDimensions(300, 26)
             row:SetAnchor(TOPLEFT, win, TOPLEFT, 10, 40 + ((i - 1) * 26))
 
-            local cb = WM:CreateControl(nil, row, CT_BUTTON)
+            local cb = wm:CreateControl(nil, row, CT_BUTTON)
             cb:SetDimensions(20, 20)
             cb:SetAnchor(LEFT, row, LEFT, 5, 0)
             cb:SetNormalTexture("esoui/art/buttons/checkbox_unchecked.dds")
@@ -499,19 +464,19 @@ function KWS:EnsureUI()
             cb:SetDisabledTexture("esoui/art/buttons/checkbox_disabled.dds")
             cb.checked = false
 
-            local role = WM:CreateControl(nil, row, CT_TEXTURE)
+            local role = wm:CreateControl(nil, row, CT_TEXTURE)
             role:SetDimensions(24, 24)
             role:SetAnchor(LEFT, cb, RIGHT, 5, 0)
 
             local rr, rg, rb, ra = role:GetColor()
             row.roleOriginalColor = { rr, rg, rb, ra }
 
-            local nameLabel = WM:CreateControl(nil, row, CT_LABEL)
+            local nameLabel = wm:CreateControl(nil, row, CT_LABEL)
             nameLabel:SetFont("ZoFontGame")
             nameLabel:SetAnchor(LEFT, role, RIGHT, 5, 0)
             nameLabel:SetDimensions(190, 24)
 
-            local zoneIcon = WM:CreateControl(nil, row, CT_TEXTURE)
+            local zoneIcon = wm:CreateControl(nil, row, CT_TEXTURE)
             zoneIcon:SetDimensions(24, 24)
             zoneIcon:SetAnchor(LEFT, nameLabel, RIGHT, 5, 0)
 
@@ -540,170 +505,132 @@ function KWS:EnsureUI()
     end
 
     if not self.kickBtn then
-        local kickBtn = WM:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
-        if kickBtn then
-            kickBtn:SetAnchor(TOP, win, TOP, 0, 360)
-            kickBtn:SetWidth(230)
-            kickBtn:SetText("Kick & Re-invite Selected")
-            kickBtn:SetHandler("OnClicked", function() self:KickAndReinvite() end)
-            self.kickBtn = kickBtn
-            self:UpdateKickButtonState()
-        end
+        local kickBtn = wm:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
+        kickBtn:SetAnchor(TOP, win, TOP, 0, 360)
+        kickBtn:SetWidth(230)
+        kickBtn:SetText("Kick & Re-invite Selected")
+        kickBtn:SetHandler("OnClicked", function() self:KickAndReinvite() end)
+        self.kickBtn = kickBtn
+        self:UpdateKickButtonState()
     end
 
     if not self.kickerComboBox then
-        local leadHeader = WM:CreateControl("$(parent)LeadHeader", win, CT_LABEL)
-        if leadHeader then
-            leadHeader:SetFont("ZoFontWinH3")
-            leadHeader:SetText("Lead Passing Settings")
-            leadHeader:SetAnchor(TOPLEFT, win, TOPLEFT, 15, 400)
-            self.leadHeader = leadHeader
-        end
+        local leadHeader = wm:CreateControl("$(parent)LeadHeader", win, CT_LABEL)
+        leadHeader:SetFont("ZoFontWinH3")
+        leadHeader:SetText("Lead Passing Settings")
+        leadHeader:SetAnchor(TOPLEFT, win, TOPLEFT, 15, 400)
+        self.leadHeader = leadHeader
 
-        local kickerLabel = WM:CreateControl("$(parent)KickerLabel", win, CT_LABEL)
-        if kickerLabel then
-            kickerLabel:SetFont("ZoFontGame")
-            kickerLabel:SetText("Kicker:")
-            kickerLabel:SetAnchor(TOPLEFT, leadHeader, BOTTOMLEFT, 0, 8)
-            self.kickerLabel = kickerLabel
-        end
+        local kickerLabel = wm:CreateControl("$(parent)KickerLabel", win, CT_LABEL)
+        kickerLabel:SetFont("ZoFontGame")
+        kickerLabel:SetText("Kicker:")
+        kickerLabel:SetAnchor(TOPLEFT, leadHeader, BOTTOMLEFT, 0, 8)
+        self.kickerLabel = kickerLabel
 
-        local kickerCtrl = WM:CreateControlFromVirtual("KwibusKickerComboBox", win, "ZO_ComboBox")
-        if kickerCtrl and kickerLabel then
-            kickerCtrl:SetDimensions(210, 24)
-            kickerCtrl:SetAnchor(LEFT, kickerLabel, RIGHT, 10, 0)
-            self.kickerControl = kickerCtrl
-            self.kickerComboBox = ZO_ComboBox_ObjectFromContainer(kickerCtrl)
-            if self.kickerComboBox then
-                self.kickerComboBox:SetSortsItems(false)
-            end
-        end
+        local kickerCtrl = wm:CreateControlFromVirtual("KwibusKickerComboBox", win, "ZO_ComboBox")
+        kickerCtrl:SetDimensions(210, 24)
+        kickerCtrl:SetAnchor(LEFT, kickerLabel, RIGHT, 10, 0)
+        self.kickerControl = kickerCtrl
+        self.kickerComboBox = ZO_ComboBox_ObjectFromContainer(kickerCtrl)
+        self.kickerComboBox:SetSortsItems(false)
 
-        local leadLabel = WM:CreateControl("$(parent)LeadLabel", win, CT_LABEL)
-        if leadLabel and kickerLabel then
-            leadLabel:SetFont("ZoFontGame")
-            leadLabel:SetText("Lead:")
-            leadLabel:SetAnchor(TOPLEFT, kickerLabel, BOTTOMLEFT, 0, 12)
-            self.leadLabel = leadLabel
-        end
+        local leadLabel = wm:CreateControl("$(parent)LeadLabel", win, CT_LABEL)
+        leadLabel:SetFont("ZoFontGame")
+        leadLabel:SetText("Lead:")
+        leadLabel:SetAnchor(TOPLEFT, kickerLabel, BOTTOMLEFT, 0, 12)
+        self.leadLabel = leadLabel
 
-        local leadCtrl = WM:CreateControlFromVirtual("KwibusLeadComboBox", win, "ZO_ComboBox")
-        if leadCtrl and leadLabel then
-            leadCtrl:SetDimensions(210, 24)
-            leadCtrl:SetAnchor(LEFT, leadLabel, RIGHT, 22, 0)
-            self.leadControl = leadCtrl
-            self.leadComboBox = ZO_ComboBox_ObjectFromContainer(leadCtrl)
-            if self.leadComboBox then
-                self.leadComboBox:SetSortsItems(false)
-            end
-        end
+        local leadCtrl = wm:CreateControlFromVirtual("KwibusLeadComboBox", win, "ZO_ComboBox")
+        leadCtrl:SetDimensions(210, 24)
+        leadCtrl:SetAnchor(LEFT, leadLabel, RIGHT, 22, 0)
+        self.leadControl = leadCtrl
+        self.leadComboBox = ZO_ComboBox_ObjectFromContainer(leadCtrl)
+        self.leadComboBox:SetSortsItems(false)
     end
 
     if not self.comboBox then
-        local pTitle = WM:CreateControl(nil, win, CT_LABEL)
-        if pTitle then
-            pTitle:SetFont("ZoFontWinH3")
-            pTitle:SetText("Profiles")
-            pTitle:SetAnchor(TOPLEFT, win, TOPLEFT, 15, 510)
-            self.profilesHeader = pTitle
-        end
+        local pTitle = wm:CreateControl(nil, win, CT_LABEL)
+        pTitle:SetFont("ZoFontWinH3")
+        pTitle:SetText("Profiles")
+        pTitle:SetAnchor(TOPLEFT, win, TOPLEFT, 15, 510)
+        self.profilesHeader = pTitle
 
-        local editBg = WM:CreateControlFromVirtual(nil, win, "ZO_EditBackdrop")
-        if editBg then
-            editBg:SetDimensions(190, 26)
-            editBg:SetAnchor(TOPLEFT, pTitle, BOTTOMLEFT, 0, 8)
-            self.editBox = WM:CreateControlFromVirtual(nil, editBg, "ZO_DefaultEditForBackdrop")
-        end
+        local editBg = wm:CreateControlFromVirtual(nil, win, "ZO_EditBackdrop")
+        editBg:SetDimensions(190, 26)
+        editBg:SetAnchor(TOPLEFT, pTitle, BOTTOMLEFT, 0, 8)
+        self.editBox = wm:CreateControlFromVirtual(nil, editBg, "ZO_DefaultEditForBackdrop")
 
-        local saveBtn = WM:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
-        if saveBtn and editBg then
-            saveBtn:SetDimensions(80, 28)
-            saveBtn:SetAnchor(LEFT, editBg, RIGHT, 10, 0)
-            saveBtn:SetText("Save")
-            saveBtn:SetHandler("OnClicked", function()
-                if not self.editBox then return end
-                local rawName = self.editBox:GetText()
-                local pName = type(rawName) == "string" and (rawName:match("^%s*(.-)%s*$") or "") or ""
-                if pName == "" then return end
+        local saveBtn = wm:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
+        saveBtn:SetDimensions(80, 28)
+        saveBtn:SetAnchor(LEFT, editBg, RIGHT, 10, 0)
+        saveBtn:SetText("Save")
+        saveBtn:SetHandler("OnClicked", function()
+            local pName = zo_strtrim(self.editBox:GetText() or "")
+            if pName == "" then return end
 
-                local store = self:EnsureStore()
-                if store:HasProfile(pName) then
-                    local canonical = store:FindProfile(pName) or pName
-                    if ZO_Dialogs_ShowDialog then
-                        ZO_Dialogs_ShowDialog("KWS_CONFIRM_OVERWRITE", { profileName = canonical }, { mainTextParams = { canonical } })
-                    else
-                        self:SaveProfile(canonical)
-                    end
-                else
-                    self:SaveProfile(pName)
-                end
-            end)
-        end
-
-        local comboCtrl = WM:CreateControlFromVirtual("KwibusProfileComboBox", win, "ZO_ComboBox")
-        if comboCtrl and editBg then
-            comboCtrl:SetDimensions(130, 26)
-            comboCtrl:SetAnchor(TOPLEFT, editBg, BOTTOMLEFT, 0, 15)
-            self.comboBox = ZO_ComboBox_ObjectFromContainer(comboCtrl)
-            if self.comboBox then
-                self.comboBox:SetSortsItems(false)
+            local store = self:EnsureStore()
+            if store:HasProfile(pName) then
+                local canonical = store:FindProfile(pName) or pName
+                ZO_Dialogs_ShowDialog("KWS_CONFIRM_OVERWRITE", { profileName = canonical }, { mainTextParams = { canonical } })
+            else
+                self:SaveProfile(pName)
             end
-        end
+        end)
 
-        local loadBtn = WM:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
-        if loadBtn and comboCtrl then
-            loadBtn:SetDimensions(70, 28)
-            loadBtn:SetAnchor(LEFT, comboCtrl, RIGHT, 10, 0)
-            loadBtn:SetText("Load")
-            loadBtn:SetHandler("OnClicked", function()
-                local store = self:EnsureStore()
-                local selected = self.comboBox and self.comboBox:GetSelectedItemData()
-                local pName = (selected and selected.name)
-                    or (self.editBox and self.editBox:GetText())
-                    or store:GetLastProfile()
-                if not pName or pName == "" then return end
+        local comboCtrl = wm:CreateControlFromVirtual("KwibusProfileComboBox", win, "ZO_ComboBox")
+        comboCtrl:SetDimensions(130, 26)
+        comboCtrl:SetAnchor(TOPLEFT, editBg, BOTTOMLEFT, 0, 15)
+        self.comboBox = ZO_ComboBox_ObjectFromContainer(comboCtrl)
+        self.comboBox:SetSortsItems(false)
 
-                local canonical, loadedSelected = store:LoadProfile(pName)
-                if not canonical then return end
+        local loadBtn = wm:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
+        loadBtn:SetDimensions(70, 28)
+        loadBtn:SetAnchor(LEFT, comboCtrl, RIGHT, 10, 0)
+        loadBtn:SetText("Load")
+        loadBtn:SetHandler("OnClicked", function()
+            local store = self:EnsureStore()
+            local selected = self.comboBox:GetSelectedItemData()
+            local pName = (selected and selected.name)
+                or self.editBox:GetText()
+                or store:GetLastProfile()
+            if not pName or pName == "" then return end
 
-                self.selectedPlayers = loadedSelected or {}
-                if self.editBox then
-                    self.editBox:SetText(canonical)
+            local canonical, loadedSelected = store:LoadProfile(pName)
+            if not canonical then return end
+
+            self.selectedPlayers = loadedSelected or {}
+            self.editBox:SetText(canonical)
+            if not selected or selected.name ~= canonical then
+                self:PopulateProfilesDropdown(canonical)
+            end
+
+            self:RebuildGroupRosterChoices()
+            if self.automation then
+                self.automation:EnsureLocalKickerWorkflow()
+            end
+            self:RefreshRows()
+        end)
+
+        local deleteBtn = wm:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
+        deleteBtn:SetDimensions(70, 28)
+        deleteBtn:SetAnchor(LEFT, loadBtn, RIGHT, 10, 0)
+        deleteBtn:SetText("Delete")
+        deleteBtn:SetHandler("OnClicked", function()
+            local store = self:EnsureStore()
+            local selected = self.comboBox:GetSelectedItemData()
+            local pName = (selected and selected.name)
+                or self.editBox:GetText()
+                or store:GetLastProfile()
+            if not pName or pName == "" then return end
+
+            local deleted = store:DeleteProfile(pName)
+            if deleted then
+                if string.lower(self.editBox:GetText() or "") == string.lower(deleted) then
+                    self.editBox:SetText("")
                 end
-                if self.comboBox and (not selected or selected.name ~= canonical) then
-                    self:PopulateProfilesDropdown(canonical)
-                end
-
-                self:RebuildGroupRosterChoices()
-                if self.automation then
-                    self.automation:EnsureLocalKickerWorkflow()
-                end
-                self:RefreshRows()
-            end)
-        end
-
-        local deleteBtn = WM:CreateControlFromVirtual(nil, win, "ZO_DefaultButton")
-        if deleteBtn and loadBtn then
-            deleteBtn:SetDimensions(70, 28)
-            deleteBtn:SetAnchor(LEFT, loadBtn, RIGHT, 10, 0)
-            deleteBtn:SetText("Delete")
-            deleteBtn:SetHandler("OnClicked", function()
-                local store = self:EnsureStore()
-                local selected = self.comboBox and self.comboBox:GetSelectedItemData()
-                local pName = (selected and selected.name)
-                    or (self.editBox and self.editBox:GetText())
-                    or store:GetLastProfile()
-                if not pName or pName == "" then return end
-
-                local deleted = store:DeleteProfile(pName)
-                if deleted then
-                    if self.editBox and string.lower(self.editBox:GetText() or "") == string.lower(deleted) then
-                        self.editBox:SetText("")
-                    end
-                    self:PopulateProfilesDropdown()
-                end
-            end)
-        end
+                self:PopulateProfilesDropdown()
+            end
+        end)
     end
 
     self:PopulateProfilesDropdown()
@@ -723,7 +650,7 @@ function KWS:PopulateGroupList()
         self:EnsureUI()
     end
 
-    if not self.ui or (self.ui.IsHidden and self.ui:IsHidden()) then return end
+    if not self.ui or self.ui:IsHidden() then return end
 
     if self.comboBox and (not self.comboBox:GetSelectedItemData() or self.comboBox:GetNumItems() == 0) then
         self:PopulateProfilesDropdown()
@@ -742,35 +669,25 @@ function KWS:PopulateGroupList()
         self.profilesHeader:ClearAnchors()
         if isAutoLeadEnabled then
             self.profilesHeader:SetAnchor(TOPLEFT, self.ui, TOPLEFT, 15, 510)
-            if self.frame then
-                self.frame:SetDimensions(PANEL_WIDTH, PANEL_HEIGHT_FULL)
-            else
-                self.ui:SetHeight(PANEL_HEIGHT_FULL)
-            end
+            self.frame:SetDimensions(PANEL_WIDTH, PANEL_HEIGHT_FULL)
         else
             self.profilesHeader:SetAnchor(TOPLEFT, self.ui, TOPLEFT, 15, 400)
-            if self.frame then
-                self.frame:SetDimensions(PANEL_WIDTH, PANEL_HEIGHT_COMPACT)
-            else
-                self.ui:SetHeight(PANEL_HEIGHT_COMPACT)
-            end
+            self.frame:SetDimensions(PANEL_WIDTH, PANEL_HEIGHT_COMPACT)
         end
     end
 
     local isProcessing = self:IsProcessing()
-
     local isGrouped = IsLocalGrouped()
-    local groupSize = isGrouped and ((GetGroupSize and GetGroupSize()) or 0) or 1
-    local myZoneId = GetUnitZoneIndex and GetUnitZoneIndex("player") or nil
+    local groupSize = isGrouped and GetGroupSize() or 1
+    local myZoneIndex = GetUnitZoneIndex("player")
     local members = _refreshMembers
 
     for i = 1, groupSize do
-        local tag = isGrouped and (GetGroupUnitTagByIndex and GetGroupUnitTagByIndex(i)) or "player"
-        local displayName = (tag and GetUnitDisplayName and GetUnitDisplayName(tag)) or ""
-        local rawCharName = (tag and GetUnitName and GetUnitName(tag)) or ""
-        local charName = (zo_strformat and zo_strformat("<<1>>", rawCharName)) or rawCharName
-        local role = (tag and GetGroupMemberSelectedRole and GetGroupMemberSelectedRole(tag)) or nil
-        local unitZoneId = (tag and GetUnitZoneIndex and GetUnitZoneIndex(tag)) or nil
+        local tag = isGrouped and GetGroupUnitTagByIndex(i) or "player"
+        local displayName = GetUnitDisplayName(tag)
+        local charName = zo_strformat("<<1>>", GetUnitName(tag))
+        local role = GetGroupMemberSelectedRole(tag)
+        local unitZoneIndex = GetUnitZoneIndex(tag)
         local roleWeight = 3
 
         if role == LFG_ROLE_TANK then
@@ -781,7 +698,7 @@ function KWS:PopulateGroupList()
             roleWeight = 3
         end
 
-        local isSelf = (tag and AreUnitsEqual and AreUnitsEqual(tag, "player"))
+        local isSelf = AreUnitsEqual(tag, "player")
             or (displayName ~= "" and string.lower(displayName) == self.myDisplayNameLower)
 
         local member = members[i]
@@ -794,8 +711,8 @@ function KWS:PopulateGroupList()
         member.charName = charName
         member.role = role
         member.roleWeight = roleWeight
-        member.inMyZone = (unitZoneId == myZoneId)
-        member.isOnline = (tag and IsUnitOnline and IsUnitOnline(tag)) and true or false
+        member.inMyZone = (unitZoneIndex == myZoneIndex)
+        member.isOnline = IsUnitOnline(tag)
         member.isSelf = isSelf
     end
 
@@ -813,7 +730,7 @@ function KWS:PopulateGroupList()
         local row = self.rows[i]
         local member = members[i]
 
-        if row and row.cb and row.nameLabel and row.role and row.zoneIcon then
+        if row then
             if member then
                 row.displayName = member.displayName
                 row.isSelf = member.isSelf
@@ -825,13 +742,13 @@ function KWS:PopulateGroupList()
                     row.cb:SetNormalTexture("esoui/art/buttons/checkbox_disabled.dds")
                     row.cb:SetMouseOverTexture("esoui/art/buttons/checkbox_disabled.dds")
                     row.nameLabel:SetColor(0.5, 0.5, 0.5, 1)
-                    if member.displayName and member.displayName ~= "" then
+                    if member.displayName ~= "" then
                         self.selectedPlayers[member.displayName] = false
                     end
                 else
                     row.cb:SetEnabled(not isProcessing)
                     row.nameLabel:SetColor(1, 1, 1, 1)
-                    local isChecked = (member.displayName and self.selectedPlayers[member.displayName]) or false
+                    local isChecked = (member.displayName ~= "" and self.selectedPlayers[member.displayName]) or false
                     row.cb.checked = isChecked
                     if isChecked then
                         row.cb:SetNormalTexture("esoui/art/buttons/checkbox_checked.dds")
@@ -892,7 +809,7 @@ end
 function KWS:HasSelectedKickTargets()
     for i = 1, #self.rows do
         local row = self.rows[i]
-        if row and (not row.IsHidden or not row:IsHidden()) and not row.isSelf and row.cb and row.cb.checked then
+        if row and not row:IsHidden() and not row.isSelf and row.cb.checked then
             return true
         end
     end
@@ -918,17 +835,16 @@ function KWS:RefreshUIState()
     if not self.ui then return end
 
     local isProcessing = self:IsProcessing()
-
     self:UpdateKickButtonState()
 
     for i = 1, #self.rows do
         local row = self.rows[i]
-        if row and row.cb and not row.isSelf then
+        if row and not row.isSelf then
             row.cb:SetEnabled(not isProcessing)
         end
     end
 
-    if self:IsActive() and self.ui.IsHidden and not self.ui:IsHidden() then
+    if self:IsActive() and not self.ui:IsHidden() then
         self:PopulateGroupList()
     end
 end
@@ -956,15 +872,15 @@ end
 -- =========================================================
 
 function KWS:OnInitialize(sv)
-    self.myDisplayNameLower = string.lower((GetDisplayName and GetDisplayName()) or "")
+    self.myDisplayNameLower = string.lower(GetDisplayName())
     self.selectedPlayers = {}
 
-    self.store = KRT.KWS_RosterStore.New(function()
+    self.store = KRT.KWS_RosterStore:New(function()
         return self:SV()
     end)
     self.store:MigrateFromLegacyKAL(KRT.sv)
 
-    self.automation = KRT.KWS_Automation.New({
+    self.automation = KRT.KWS_Automation:New({
         getSV = function() return self:SV() end,
         store = self.store,
         runtime = self:CreateGroupRuntime(),
@@ -981,9 +897,8 @@ function KWS:OnActivate(sv)
         self:OnInitialize(sv)
     end
 
-    self.myDisplayNameLower = string.lower((GetDisplayName and GetDisplayName()) or "")
+    self.myDisplayNameLower = string.lower(GetDisplayName())
 
-    -- Subscribe to InstanceMonitor for zoning-safe difficulty resets (covers both solo & group veteran difficulty events)
     if KRT.InstanceMonitor and KRT.InstanceMonitor.SubscribeDifficultyReset then
         self:TrackUnsubscriber("diffReset", KRT.InstanceMonitor.SubscribeDifficultyReset(
             "kws",
@@ -1008,16 +923,7 @@ function KWS:OnActivate(sv)
     local function OnGroupMemberLeft(_, _, reason, isLocalPlayer, isLeader, memberDisplayName)
         if not self:IsEnabled() then return end
         if self.automation then
-            self.automation:OnGroupMemberLeft(
-                reason,
-                isLocalPlayer,
-                isLeader,
-                memberDisplayName,
-                {
-                    KICKED = GROUP_LEAVE_REASON_KICKED,
-                    DISBAND = GROUP_LEAVE_REASON_DISBAND,
-                }
-            )
+            self.automation:OnGroupMemberLeft(reason, isLocalPlayer, isLeader, memberDisplayName)
         end
         self:SyncFragmentVisibility()
         self:UpdateUI()
@@ -1031,9 +937,8 @@ function KWS:OnActivate(sv)
     end
 
     local function OnPlayerActivated()
-        self.myDisplayNameLower = string.lower((GetDisplayName and GetDisplayName()) or "")
+        self.myDisplayNameLower = string.lower(GetDisplayName())
         if self.automation then
-            self.automation:OnPlayerActivated()
             self.automation:EnsureLocalKickerWorkflow()
         end
         OnGroupUpdate()
@@ -1045,30 +950,22 @@ function KWS:OnActivate(sv)
     self:RegisterEvent(EVENT_LEADER_UPDATE, OnGroupUpdate)
     self:RegisterEvent(EVENT_GROUP_INVITE_RECEIVED, OnGroupInviteReceived)
     self:RegisterEvent(EVENT_PLAYER_ACTIVATED, OnPlayerActivated)
-    if EVENT_GROUP_MEMBER_ROLE_CHANGED ~= nil then
-        self:RegisterEvent(EVENT_GROUP_MEMBER_ROLE_CHANGED, OnGroupUpdate)
-    end
+    self:RegisterEvent(EVENT_GROUP_MEMBER_ROLE_CHANGED, OnGroupUpdate)
 
-    if CALLBACK_MANAGER and CALLBACK_MANAGER.RegisterCallback then
-        local onPanelOpened = function(panel)
-            if panel and panel.GetName and panel:GetName() == ADDON_NAME .. "_Panel" then
-                self:RebuildGroupRosterChoices()
-            end
+    local onPanelOpened = function(panel)
+        if panel and panel.GetName and panel:GetName() == ADDON_NAME .. "_Panel" then
+            self:RebuildGroupRosterChoices()
         end
-        CALLBACK_MANAGER:RegisterCallback("LAM-PanelOpened", onPanelOpened)
-        self:TrackUnsubscriber("lamPanelOpened", function()
-            if CALLBACK_MANAGER and CALLBACK_MANAGER.UnregisterCallback then
-                CALLBACK_MANAGER:UnregisterCallback("LAM-PanelOpened", onPanelOpened)
-            end
-        end)
     end
+    CALLBACK_MANAGER:RegisterCallback("LAM-PanelOpened", onPanelOpened)
+    self:TrackUnsubscriber("lamPanelOpened", function()
+        CALLBACK_MANAGER:UnregisterCallback("LAM-PanelOpened", onPanelOpened)
+    end)
 
     self:EnsureUI()
-    if self.frame then
-        self.frame:ApplyAnchor()
-        self.frame:SetEnabled(true)
-        self:SyncFragmentVisibility()
-    end
+    self.frame:ApplyAnchor()
+    self.frame:SetEnabled(true)
+    self:SyncFragmentVisibility()
 
     self:RebuildGroupRosterChoices()
     if self.automation then
@@ -1077,10 +974,8 @@ function KWS:OnActivate(sv)
     self:UpdateUI()
 end
 
-function KWS:OnDeactivate(sv)
-    if KRT.CancelDebounce then
-        KRT.CancelDebounce(POPULATE_DEBOUNCE_KEY)
-    end
+function KWS:OnDeactivate()
+    KRT.CancelDebounce(POPULATE_DEBOUNCE_KEY)
     if self.automation then
         self.automation:ResetAll()
     end
@@ -1102,12 +997,8 @@ function KWS:GetLAMSubmenu()
                 type = "checkbox",
                 name = "Enable Module",
                 tooltip = "Master switch for the Spaulder kicking UI and automated lead passing.",
-                getFunc = function()
-                    return self:IsEnabled()
-                end,
-                setFunc = function(value)
-                    self:SetEnabled(value)
-                end,
+                getFunc = function() return self:IsEnabled() end,
+                setFunc = function(value) self:SetEnabled(value) end,
                 default = DEFAULTS.enabled,
                 width = "full",
             },
@@ -1142,9 +1033,7 @@ function KWS:GetLAMSubmenu()
                     local sv = self:SV()
                     if sv.enableChat == nil then return true else return sv.enableChat end
                 end,
-                setFunc = function(value)
-                    self:SV().enableChat = value
-                end,
+                setFunc = function(value) self:SV().enableChat = value end,
                 default = DEFAULTS.enableChat,
                 width = "full",
                 disabled = function() return not self:IsEnabled() end,
@@ -1157,9 +1046,7 @@ function KWS:GetLAMSubmenu()
                     local sv = self:SV()
                     if sv.useCCAGroupAutoInvite == nil then return true else return sv.useCCAGroupAutoInvite end
                 end,
-                setFunc = function(value)
-                    self:SV().useCCAGroupAutoInvite = value
-                end,
+                setFunc = function(value) self:SV().useCCAGroupAutoInvite = value end,
                 default = DEFAULTS.useCCAGroupAutoInvite,
                 width = "full",
                 disabled = function() return not self:IsEnabled() end,
@@ -1171,12 +1058,8 @@ function KWS:GetLAMSubmenu()
                 min = 1,
                 max = 10,
                 step = 1,
-                getFunc = function()
-                    return self:SV().reinviteDelay or 1
-                end,
-                setFunc = function(value)
-                    self:SV().reinviteDelay = value
-                end,
+                getFunc = function() return self:SV().reinviteDelay or 1 end,
+                setFunc = function(value) self:SV().reinviteDelay = value end,
                 default = DEFAULTS.reinviteDelay,
                 width = "full",
                 disabled = function() return not self:IsEnabled() end,
@@ -1187,9 +1070,7 @@ function KWS:GetLAMSubmenu()
                 tooltip = "Who should receive lead after difficulty changes? Saves AccountName.",
                 choices = KWSChoices,
                 choicesValues = KWSValues,
-                getFunc = function()
-                    return self:EnsureStore():GetKicker()
-                end,
+                getFunc = function() return self:EnsureStore():GetKicker() end,
                 setFunc = function(value)
                     if value and value ~= "" then
                         self:EnsureStore():SetKicker(value)
@@ -1214,12 +1095,8 @@ function KWS:GetLAMSubmenu()
                 min = 1,
                 max = 10,
                 step = 1,
-                getFunc = function()
-                    return self:SV().kickDelay or 2
-                end,
-                setFunc = function(value)
-                    self:SV().kickDelay = value
-                end,
+                getFunc = function() return self:SV().kickDelay or 2 end,
+                setFunc = function(value) self:SV().kickDelay = value end,
                 default = DEFAULTS.kickDelay,
                 width = "full",
                 disabled = function()
@@ -1233,9 +1110,7 @@ function KWS:GetLAMSubmenu()
                 tooltip = "Who should receive lead back after reinvites/rebuild? Saves AccountName.",
                 choices = KWSChoices,
                 choicesValues = KWSValues,
-                getFunc = function()
-                    return self:EnsureStore():GetActualLead()
-                end,
+                getFunc = function() return self:EnsureStore():GetActualLead() end,
                 setFunc = function(value)
                     if value and value ~= "" then
                         self:EnsureStore():SetActualLead(value)
@@ -1260,12 +1135,8 @@ function KWS:GetLAMSubmenu()
                 min = 1,
                 max = 10,
                 step = 1,
-                getFunc = function()
-                    return self:SV().returnDelay or 2
-                end,
-                setFunc = function(value)
-                    self:SV().returnDelay = value
-                end,
+                getFunc = function() return self:SV().returnDelay or 2 end,
+                setFunc = function(value) self:SV().returnDelay = value end,
                 default = DEFAULTS.returnDelay,
                 width = "full",
                 disabled = function()
@@ -1282,9 +1153,7 @@ function KWS:GetLAMSubmenu()
                     end
                 end,
                 width = "half",
-                disabled = function()
-                    return not self:IsEnabled()
-                end,
+                disabled = function() return not self:IsEnabled() end,
             },
             {
                 type = "button",
@@ -1295,17 +1164,13 @@ function KWS:GetLAMSubmenu()
                     end
                 end,
                 width = "half",
-                disabled = function()
-                    return not self:IsEnabled()
-                end,
+                disabled = function() return not self:IsEnabled() end,
             },
             {
                 type = "checkbox",
                 name = "Enable Debug Mode (Force UI Visible)",
                 tooltip = "Force UI overlay to show in group menu regardless of group status or group size.",
-                getFunc = function()
-                    return self:SV().debug or false
-                end,
+                getFunc = function() return self:SV().debug or false end,
                 setFunc = function(value)
                     self:SV().debug = value
                     self:SyncFragmentVisibility()
@@ -1313,9 +1178,7 @@ function KWS:GetLAMSubmenu()
                 end,
                 default = DEFAULTS.debug,
                 width = "full",
-                disabled = function()
-                    return not self:IsEnabled()
-                end,
+                disabled = function() return not self:IsEnabled() end,
             },
             {
                 type = "description",

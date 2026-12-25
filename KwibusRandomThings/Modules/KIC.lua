@@ -17,7 +17,7 @@ local DEFAULTS = {
 local FALLBACK_COLOR = { r = 1, g = 1, b = 1 }
 local REPOSITION_PLACEHOLDER = { text = "move me", color = { 1, 1, 1, 1 } }
 
-local KIC = KRT:DefineModule({
+local KIC = KRT.DefineModule({
     id = "kic",
     defaults = DEFAULTS,
     overlay = nil,
@@ -73,8 +73,6 @@ function KIC:ShowMessage(text, color, durationMs)
     if not (sv and sv.enabled) then return end
 
     local overlay = self:EnsureOverlay()
-    if not overlay then return end
-
     overlay:Show({
         text = text or "",
         color = color or FALLBACK_COLOR,
@@ -99,8 +97,6 @@ function KIC:RunTest()
     if not (sv and sv.enabled) then return end
 
     local overlay = self:EnsureOverlay()
-    if not overlay then return end
-
     local prevMove = self._testRestoreReposition or (sv.enableReposition == true)
     self._testRestoreReposition = prevMove
     if sv.enableReposition then
@@ -133,12 +129,11 @@ function KIC:RunTest()
 end
 
 function KIC:RegisterSlashCommands()
-    if not SLASH_COMMANDS then return end
     SLASH_COMMANDS["/kic"] = function(arg)
         arg = string.lower(arg or "")
         if arg == "test" then
             self:RunTest()
-        elseif type(d) == "function" then
+        else
             d("[KRT] /kic test")
         end
     end
@@ -155,11 +150,9 @@ end
 
 function KIC:OnActivate()
     local overlay = self:EnsureOverlay()
-    if overlay then
-        overlay:ApplyAnchor()
-        overlay:ApplyStyle()
-        overlay:SetEnabled(true)
-    end
+    overlay:ApplyAnchor()
+    overlay:ApplyStyle()
+    overlay:SetEnabled(true)
 
     self:RegisterEvent(EVENT_PLAYER_COMBAT_STATE, function(_, inCombat)
         self:OnCombatStateChanged(inCombat)
@@ -174,7 +167,6 @@ function KIC:OnDeactivate()
 end
 
 function KIC:GetLAMSubmenu()
-    local overlay = self:EnsureOverlay()
     local controls = {
         {
             type = "checkbox",
@@ -186,7 +178,9 @@ function KIC:GetLAMSubmenu()
         },
     }
 
-    overlay:AppendPositionLAMControls(controls, {
+    KRT.Overlay.AppendPositionLAMControls(controls, {
+        getSV = function() return self:SV() end,
+        getOverlay = function() return self:EnsureOverlay() end,
         repositionName = "Enable Repositioning (Drag)",
         repositionTooltip = "Shows a drag box and a move me message.",
         repositionDefault = DEFAULTS.enableReposition,
@@ -226,6 +220,7 @@ function KIC:GetLAMSubmenu()
             sv.enterColor = sv.enterColor or {}
             sv.enterColor.r, sv.enterColor.g, sv.enterColor.b = r, g, b
         end,
+        default = DEFAULTS.enterColor,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }
@@ -241,6 +236,7 @@ function KIC:GetLAMSubmenu()
             sv.exitColor = sv.exitColor or {}
             sv.exitColor.r, sv.exitColor.g, sv.exitColor.b = r, g, b
         end,
+        default = DEFAULTS.exitColor,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }

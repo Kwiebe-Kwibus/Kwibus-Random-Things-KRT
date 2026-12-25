@@ -3,12 +3,6 @@
 -- =============================================================================
 -- Lightweight on-screen display of currently equipped gear sets, armor weights,
 -- armor traits, and jewelry traits, with alerts for missing items or invalid skills.
---
--- Architecture:
---   - Lifecycle & events managed by KRT:DefineModule
---   - Window, dragging, anchor, scale & scene fragments managed by KRT.CreateMovableFrame
---   - Pure equipment analysis, trait formatting & sorting powered by KRT.ISI_Analyzer
---   - Single-pass, zero-allocation BAG_WORN snapshot reader in ReadEquipmentSnapshot
 -- =============================================================================
 
 KwibusRandomThings = KwibusRandomThings or {}
@@ -45,7 +39,7 @@ local DEFAULTS = { isi = {
     colorRegular = { 1, 1, 1 },
 } }
 
-KRT.ISI = KRT:DefineModule({
+KRT.ISI = KRT.DefineModule({
     id = "isi",
     defaults = DEFAULTS.isi,
     frame = nil,
@@ -69,12 +63,10 @@ end
 -- Color, Font & Layout Constants
 -- =========================================================
 
--- Champion Point category colors
 local CP_BLUE = { 0.36, 0.64, 1.00, 1 }
 local CP_GREEN = { 0.36, 1.00, 0.36, 1 }
 local CP_RED = { 1.00, 0.36, 0.36, 1 }
 
--- Fonts & row metrics
 local ROW_FONT = "ZoFontGame"
 local HEADER_FONT = "ZoFontGame"
 local ROW_H = 21
@@ -97,10 +89,8 @@ local MENU_SCENES = {
 -- Single-Pass ESO Equipment Snapshot Reader (Zero-Alloc)
 -- =========================================================
 
--- Persistent set metadata cache: setId -> { name = rawSetName, max = maxPieces }
 local _setInfoCache = {}
 
--- Pre-allocated reusable snapshot, analyzer options, and report containers
 local _snapshot = {
     armor = {
         { hasItem = false, armorType = nil, traitType = nil, setId = nil, setName = nil, setMax = nil, isHead = true,  isShoulder = false, slotLabel = "Head" },
@@ -129,94 +119,62 @@ local _snapshot = {
 local _analyzeOpts = {}
 local _report = {}
 
-local _armorSlotIds = {}
-local _jewelrySlotIds = {}
-local _twoHandedWeaponTypes = nil
-local _slotsInitialized = false
+local _armorSlotIds = {
+    EQUIP_SLOT_HEAD,
+    EQUIP_SLOT_SHOULDERS,
+    EQUIP_SLOT_CHEST,
+    EQUIP_SLOT_HAND,
+    EQUIP_SLOT_WAIST,
+    EQUIP_SLOT_LEGS,
+    EQUIP_SLOT_FEET,
+}
+
+local _jewelrySlotIds = {
+    EQUIP_SLOT_NECK,
+    EQUIP_SLOT_RING1,
+    EQUIP_SLOT_RING2,
+}
+
+local _twoHandedWeaponTypes = {
+    [WEAPONTYPE_TWO_HANDED_AXE] = true,
+    [WEAPONTYPE_TWO_HANDED_HAMMER] = true,
+    [WEAPONTYPE_TWO_HANDED_SWORD] = true,
+    [WEAPONTYPE_BOW] = true,
+    [WEAPONTYPE_FIRE_STAFF] = true,
+    [WEAPONTYPE_FROST_STAFF] = true,
+    [WEAPONTYPE_LIGHTNING_STAFF] = true,
+    [WEAPONTYPE_HEALING_STAFF] = true,
+}
+
 local _slotLabelsLang = nil
 
-local function RegisterWeaponType(tbl, weaponType)
-    if weaponType ~= nil then
-        tbl[weaponType] = true
-    end
-end
-
-local function EnsureSlotDefinitions()
-    if not _slotsInitialized and EQUIP_SLOT_HEAD ~= nil then
-        _armorSlotIds[1] = EQUIP_SLOT_HEAD
-        _armorSlotIds[2] = EQUIP_SLOT_SHOULDERS
-        _armorSlotIds[3] = EQUIP_SLOT_CHEST
-        _armorSlotIds[4] = EQUIP_SLOT_HAND
-        _armorSlotIds[5] = EQUIP_SLOT_WAIST
-        _armorSlotIds[6] = EQUIP_SLOT_LEGS
-        _armorSlotIds[7] = EQUIP_SLOT_FEET
-
-        _jewelrySlotIds[1] = EQUIP_SLOT_NECK
-        _jewelrySlotIds[2] = EQUIP_SLOT_RING1
-        _jewelrySlotIds[3] = EQUIP_SLOT_RING2
-
-        _slotsInitialized = true
-    end
-
-    if not _twoHandedWeaponTypes and WEAPONTYPE_TWO_HANDED_AXE ~= nil then
-        local tbl = {}
-        RegisterWeaponType(tbl, WEAPONTYPE_TWO_HANDED_AXE)
-        RegisterWeaponType(tbl, WEAPONTYPE_TWO_HANDED_HAMMER)
-        RegisterWeaponType(tbl, WEAPONTYPE_TWO_HANDED_SWORD)
-        RegisterWeaponType(tbl, WEAPONTYPE_BOW)
-        RegisterWeaponType(tbl, WEAPONTYPE_FIRE_STAFF)
-        RegisterWeaponType(tbl, WEAPONTYPE_FROST_STAFF)
-        RegisterWeaponType(tbl, WEAPONTYPE_LIGHTNING_STAFF)
-        RegisterWeaponType(tbl, WEAPONTYPE_HEALING_STAFF)
-        _twoHandedWeaponTypes = tbl
-    end
-end
-
-local function FormatEquipSlotLabel(stringId, fallbackEn, fallbackRu, isRussian)
-    if stringId and GetString then
-        local raw = GetString(stringId)
-        if raw and raw ~= "" then
-            if KRT.ISI_Analyzer and KRT.ISI_Analyzer.FormatLocalizedString then
-                return KRT.ISI_Analyzer.FormatLocalizedString(raw)
-            end
-            return raw
-        end
-    end
-    return isRussian and fallbackRu or fallbackEn
+local function FormatEquipSlotLabel(slotId)
+    return KRT.ISI_Analyzer.FormatLocalizedString(GetString("SI_EQUIPSLOT", slotId))
 end
 
 local function EnsureSlotLabels()
-    local lang = (GetCVar and GetCVar("language.2")) or "en"
+    local lang = GetCVar("language.2")
     if _slotLabelsLang == lang then return end
     _slotLabelsLang = lang
-    local isRussian = (lang == "ru")
 
     local armor = _snapshot.armor
-    armor[1].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT0, "Head", "Голова", isRussian)
-    armor[2].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT3, "Shoulders", "Плечи", isRussian)
-    armor[3].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT2, "Chest", "Нагрудник", isRussian)
-    armor[4].slotLabel = isRussian and "Кисти" or "Hands"
-    armor[5].slotLabel = isRussian and "Пояс" or "Belt"
-    armor[6].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT8, "Legs", "Поножи", isRussian)
-    armor[7].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT9, "Feet", "Обувь", isRussian)
+    for i = 1, 7 do
+        armor[i].slotLabel = FormatEquipSlotLabel(_armorSlotIds[i])
+    end
 
     local jewelry = _snapshot.jewelry
-    jewelry[1].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT1, "Neck", "Шея", isRussian)
-    jewelry[2].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT11, "Ring 1", "Кольцо 1", isRussian)
-    jewelry[3].slotLabel = FormatEquipSlotLabel(SI_EQUIPSLOT12, "Ring 2", "Кольцо 2", isRussian)
+    for i = 1, 3 do
+        jewelry[i].slotLabel = FormatEquipSlotLabel(_jewelrySlotIds[i])
+    end
 end
 
 local function IsTwoHanded(itemLink)
-    if not itemLink or itemLink == "" or not GetItemLinkWeaponType or not _twoHandedWeaponTypes then
-        return false
-    end
-    local weaponType = GetItemLinkWeaponType(itemLink)
-    return (weaponType ~= nil and _twoHandedWeaponTypes[weaponType]) or false
+    if itemLink == "" then return false end
+    return _twoHandedWeaponTypes[GetItemLinkWeaponType(itemLink)] == true
 end
 
--- Resolves set metadata from a single GetItemLinkSetInfo call and caches setId -> { name, max }.
 local function ResolveSetInfo(link)
-    if not link or link == "" or not GetItemLinkSetInfo then
+    if link == "" then
         return nil, nil, nil
     end
     local hasSet, setName, _, _, maxPieces, setId = GetItemLinkSetInfo(link, false)
@@ -236,8 +194,8 @@ local function ResolveSetInfo(link)
 end
 
 local function ReadWeaponSlot(entry, slotId)
-    local link = (slotId ~= nil and GetItemLink) and GetItemLink(BAG_WORN, slotId) or ""
-    if link and link ~= "" then
+    local link = GetItemLink(BAG_WORN, slotId)
+    if link ~= "" then
         entry.hasItem = true
         entry.isTwoHanded = IsTwoHanded(link)
         entry.setId, entry.setName, entry.setMax = ResolveSetInfo(link)
@@ -251,13 +209,10 @@ local function ReadWeaponSlot(entry, slotId)
 end
 
 local function HasInvalidAbilityOnBar(hotbarCategory)
-    if not ACTION_BAR_ASSIGNMENT_MANAGER or not CanAbilityBeUsedFromHotbar or hotbarCategory == nil then
-        return false
-    end
     local hbManager = ACTION_BAR_ASSIGNMENT_MANAGER:GetHotbar(hotbarCategory)
     if not hbManager then return false end
 
-    local firstNormal = ACTION_BAR_FIRST_NORMAL_SLOT_INDEX or 0
+    local firstNormal = ACTION_BAR_FIRST_NORMAL_SLOT_INDEX
     for i = 1, 6 do
         local slotData = hbManager:GetSlotData(firstNormal + i)
         local skillData = slotData and slotData:GetPlayerSkillData()
@@ -274,33 +229,29 @@ local function HasInvalidAbilityOnBar(hotbarCategory)
     return false
 end
 
--- Performs a single pass over BAG_WORN (armor, jewelry, main/back weapons) and optional
--- hotbar validation, populating the pre-allocated _snapshot table without allocations.
 function KRT.ISI:ReadEquipmentSnapshot(sv)
-    EnsureSlotDefinitions()
     EnsureSlotLabels()
 
     local armor = _snapshot.armor
     for i = 1, 7 do
         local entry = armor[i]
         local slotId = _armorSlotIds[i]
-        local hasItem = (slotId ~= nil and HasItemInSlot and HasItemInSlot(BAG_WORN, slotId)) or false
+        local hasItem = HasItemInSlot(BAG_WORN, slotId)
         entry.hasItem = hasItem
         if hasItem then
-            local at = GetItemArmorType and GetItemArmorType(BAG_WORN, slotId) or nil
-            if at ~= nil and at == ARMORTYPE_LIGHT then
+            local at = GetItemArmorType(BAG_WORN, slotId)
+            if at == ARMORTYPE_LIGHT then
                 entry.armorType = "light"
-            elseif at ~= nil and at == ARMORTYPE_MEDIUM then
+            elseif at == ARMORTYPE_MEDIUM then
                 entry.armorType = "medium"
-            elseif at ~= nil and at == ARMORTYPE_HEAVY then
+            elseif at == ARMORTYPE_HEAVY then
                 entry.armorType = "heavy"
             else
                 entry.armorType = nil
             end
 
-            entry.traitType = GetItemTrait and GetItemTrait(BAG_WORN, slotId) or nil
-            local link = GetItemLink and GetItemLink(BAG_WORN, slotId) or ""
-            entry.setId, entry.setName, entry.setMax = ResolveSetInfo(link)
+            entry.traitType = GetItemTrait(BAG_WORN, slotId)
+            entry.setId, entry.setName, entry.setMax = ResolveSetInfo(GetItemLink(BAG_WORN, slotId))
         else
             entry.armorType = nil
             entry.traitType = nil
@@ -314,12 +265,11 @@ function KRT.ISI:ReadEquipmentSnapshot(sv)
     for i = 1, 3 do
         local entry = jewelry[i]
         local slotId = _jewelrySlotIds[i]
-        local hasItem = (slotId ~= nil and HasItemInSlot and HasItemInSlot(BAG_WORN, slotId)) or false
+        local hasItem = HasItemInSlot(BAG_WORN, slotId)
         entry.hasItem = hasItem
         if hasItem then
-            entry.traitType = GetItemTrait and GetItemTrait(BAG_WORN, slotId) or nil
-            local link = GetItemLink and GetItemLink(BAG_WORN, slotId) or ""
-            entry.setId, entry.setName, entry.setMax = ResolveSetInfo(link)
+            entry.traitType = GetItemTrait(BAG_WORN, slotId)
+            entry.setId, entry.setName, entry.setMax = ResolveSetInfo(GetItemLink(BAG_WORN, slotId))
         else
             entry.traitType = nil
             entry.setId = nil
@@ -373,10 +323,7 @@ end
 function KRT.ISI:EnsureOverlay()
     if self.frame then return end
 
-    local uiAdapter = KRT.Overlay and KRT.Overlay.GetUIAdapter and KRT.Overlay.GetUIAdapter()
-    local C = (uiAdapter and uiAdapter.constants) or {}
     local sv = self:SV()
-
     self.frame = KRT.CreateMovableFrame({
         name = "KwibusIsiibusUI",
         getSV = function() return self:SV() end,
@@ -386,8 +333,8 @@ function KRT.ISI:EnsureOverlay()
         defaultY = 300,
         width = 300,
         height = 200,
-        drawLayer = DL_OVERLAY or C.DL_OVERLAY,
-        drawTier = DT_HIGH or C.DT_HIGH,
+        drawLayer = DL_OVERLAY,
+        drawTier = DT_HIGH,
         drawLevel = 1,
         sceneFragment = {
             type = "hudFade",
@@ -402,96 +349,71 @@ function KRT.ISI:EnsureOverlay()
     local win = self.frame:GetControl()
     self.ui = win
     self.fragment = self.frame:GetFragment()
-    if not win then return end
 
-    local createCtrl = (uiAdapter and uiAdapter.createControl) or function(name, parent, controlType)
-        return WINDOW_MANAGER and WINDOW_MANAGER:CreateControl(name, parent, controlType)
-    end
+    local wm = WINDOW_MANAGER
 
-    local CT_BACKDROP_C = C.CT_BACKDROP or CT_BACKDROP or 1
-    local CT_LABEL_C = C.CT_LABEL or CT_LABEL or 3
-    local TOPLEFT_C = C.TOPLEFT or TOPLEFT or 3
-    local LEFT_C = LEFT or 2
-    local RIGHT_C = RIGHT or 8
-    local ALIGN_LEFT_C = C.TEXT_ALIGN_LEFT or TEXT_ALIGN_LEFT or 0
-    local WRAP_ELLIPSIS_C = C.TEXT_WRAP_MODE_ELLIPSIS or TEXT_WRAP_MODE_ELLIPSIS or 1
-
-    local bg = createCtrl(nil, win, CT_BACKDROP_C)
-    if bg then
-        if bg.SetAnchorFill then bg:SetAnchorFill(win) end
-        if bg.SetCenterColor then bg:SetCenterColor(0, 0, 0, 0.25) end
-        if bg.SetEdgeColor then bg:SetEdgeColor(0, 0, 0, 0) end
-        if bg.SetEdgeTexture then bg:SetEdgeTexture("", 1, 1, 1) end
-    end
+    local bg = wm:CreateControl(nil, win, CT_BACKDROP)
+    bg:SetAnchorFill(win)
+    bg:SetCenterColor(0, 0, 0, 0.25)
+    bg:SetEdgeColor(0, 0, 0, 0)
+    bg:SetEdgeTexture("", 1, 1, 1)
     self.bg = bg
 
-    local wWarning = createCtrl(nil, win, CT_LABEL_C)
-    if wWarning then
-        wWarning:SetFont(ROW_FONT)
-        wWarning:SetColor(1, 0, 0, 1)
-        wWarning:SetHorizontalAlignment(ALIGN_LEFT_C)
-        wWarning:SetAnchor(TOPLEFT_C, win, TOPLEFT_C, 0, 0)
-        wWarning:SetHidden(true)
-    end
+    local wWarning = wm:CreateControl(nil, win, CT_LABEL)
+    wWarning:SetFont(ROW_FONT)
+    wWarning:SetColor(1, 0, 0, 1)
+    wWarning:SetHorizontalAlignment(TEXT_ALIGN_LEFT)
+    wWarning:SetAnchor(TOPLEFT, win, TOPLEFT, 0, 0)
+    wWarning:SetHidden(true)
     self.wWarning = wWarning
 
-    local wLight = createCtrl(nil, win, CT_LABEL_C)
-    local wMedium = createCtrl(nil, win, CT_LABEL_C)
-    local wHeavy = createCtrl(nil, win, CT_LABEL_C)
-    local wTraitsShort = createCtrl(nil, win, CT_LABEL_C)
+    local wLight = wm:CreateControl(nil, win, CT_LABEL)
+    local wMedium = wm:CreateControl(nil, win, CT_LABEL)
+    local wHeavy = wm:CreateControl(nil, win, CT_LABEL)
+    local wTraitsShort = wm:CreateControl(nil, win, CT_LABEL)
 
     for _, lbl in ipairs({ wLight, wMedium, wHeavy, wTraitsShort }) do
-        if lbl then
-            lbl:SetFont(HEADER_FONT)
-            lbl:SetHorizontalAlignment(ALIGN_LEFT_C)
-        end
+        lbl:SetFont(HEADER_FONT)
+        lbl:SetHorizontalAlignment(TEXT_ALIGN_LEFT)
     end
 
-    if wLight then wLight:SetAnchor(TOPLEFT_C, win, TOPLEFT_C, 0, 0) end
-    if wMedium and wLight then wMedium:SetAnchor(LEFT_C, wLight, RIGHT_C, 10, 0) end
-    if wHeavy and wMedium then wHeavy:SetAnchor(LEFT_C, wMedium, RIGHT_C, 10, 0) end
-    if wTraitsShort and wHeavy then wTraitsShort:SetAnchor(LEFT_C, wHeavy, RIGHT_C, 20, 0) end
+    wLight:SetAnchor(TOPLEFT, win, TOPLEFT, 0, 0)
+    wMedium:SetAnchor(LEFT, wLight, RIGHT, 10, 0)
+    wHeavy:SetAnchor(LEFT, wMedium, RIGHT, 10, 0)
+    wTraitsShort:SetAnchor(LEFT, wHeavy, RIGHT, 20, 0)
 
     self.wLight = wLight
     self.wMedium = wMedium
     self.wHeavy = wHeavy
     self.wTraitsShort = wTraitsShort
 
-    local wJewelryTraits = createCtrl(nil, win, CT_LABEL_C)
-    if wJewelryTraits then
-        wJewelryTraits:SetFont(ROW_FONT)
-        wJewelryTraits:SetHeight(ROW_H)
-        wJewelryTraits:SetHorizontalAlignment(ALIGN_LEFT_C)
-        wJewelryTraits:SetHidden(true)
-    end
+    local wJewelryTraits = wm:CreateControl(nil, win, CT_LABEL)
+    wJewelryTraits:SetFont(ROW_FONT)
+    wJewelryTraits:SetHeight(ROW_H)
+    wJewelryTraits:SetHorizontalAlignment(TEXT_ALIGN_LEFT)
+    wJewelryTraits:SetHidden(true)
     self.wJewelryTraits = wJewelryTraits
 
     for i = 1, 7 do
-        local countLabel = createCtrl(nil, win, CT_LABEL_C)
-        local tagLabel = createCtrl(nil, win, CT_LABEL_C)
-        local nameLabel = createCtrl(nil, win, CT_LABEL_C)
+        local countLabel = wm:CreateControl(nil, win, CT_LABEL)
+        local tagLabel = wm:CreateControl(nil, win, CT_LABEL)
+        local nameLabel = wm:CreateControl(nil, win, CT_LABEL)
 
-        if countLabel then
-            countLabel:SetFont(ROW_FONT)
-            countLabel:SetHeight(ROW_H)
-            countLabel:SetHorizontalAlignment(ALIGN_LEFT_C)
-            countLabel:SetAnchor(TOPLEFT_C, win, TOPLEFT_C, 0, 0)
-        end
+        countLabel:SetFont(ROW_FONT)
+        countLabel:SetHeight(ROW_H)
+        countLabel:SetHorizontalAlignment(TEXT_ALIGN_LEFT)
+        countLabel:SetAnchor(TOPLEFT, win, TOPLEFT, 0, 0)
 
-        if tagLabel then
-            tagLabel:SetFont(ROW_FONT)
-            tagLabel:SetHeight(ROW_H)
-            tagLabel:SetHorizontalAlignment(ALIGN_LEFT_C)
-            if countLabel then tagLabel:SetAnchor(LEFT_C, countLabel, RIGHT_C, 0, 0) end
-        end
+        tagLabel:SetFont(ROW_FONT)
+        tagLabel:SetHeight(ROW_H)
+        tagLabel:SetHorizontalAlignment(TEXT_ALIGN_LEFT)
+        tagLabel:SetAnchor(LEFT, countLabel, RIGHT, 0, 0)
 
-        if nameLabel then
-            nameLabel:SetFont(ROW_FONT)
-            nameLabel:SetHeight(ROW_H)
-            nameLabel:SetHorizontalAlignment(ALIGN_LEFT_C)
-            if tagLabel then nameLabel:SetAnchor(LEFT_C, tagLabel, RIGHT_C, 0, 0) end
-            if nameLabel.SetWrapMode then nameLabel:SetWrapMode(WRAP_ELLIPSIS_C) end
-        end
+        nameLabel:SetFont(ROW_FONT)
+        nameLabel:SetHeight(ROW_H)
+        nameLabel:SetHorizontalAlignment(TEXT_ALIGN_LEFT)
+        nameLabel:SetAnchor(LEFT, tagLabel, RIGHT, 0, 0)
+        nameLabel:SetWrapMode(TEXT_WRAP_MODE_ELLIPSIS)
 
         self.labels[i] = {
             count = countLabel,
@@ -502,7 +424,7 @@ function KRT.ISI:EnsureOverlay()
 end
 
 -- =========================================================
--- Thin Overlay Presenter
+-- Overlay Presenter
 -- =========================================================
 
 function KRT.ISI:UpdateOverlay()
@@ -517,34 +439,26 @@ function KRT.ISI:UpdateOverlay()
 
     self:EnsureOverlay()
 
-    local inCombat = (IsUnitInCombat and IsUnitInCombat("player")) or false
+    local inCombat = IsUnitInCombat("player")
     if sv.hideInCombat and inCombat and not sv.enableReposition then
-        if self.frame then
-            self.frame:SetHiddenForReason("combat", true)
-        end
+        self.frame:SetHiddenForReason("combat", true)
         return
     else
-        if self.frame then
-            self.frame:SetHiddenForReason("combat", false)
-            if sv.enableReposition then
-                self.frame:SetHidden(false)
-            end
-        end
-    end
-
-    -- Background opacity (0 = transparent, 100 = solid black) & green reposition border
-    local opacity = (sv.bgOpacity ~= nil) and sv.bgOpacity or 25
-    local alpha = math.max(0, math.min(1, opacity / 100))
-    if self.bg then
-        self.bg:SetCenterColor(0, 0, 0, alpha)
+        self.frame:SetHiddenForReason("combat", false)
         if sv.enableReposition then
-            self.bg:SetEdgeColor(0, 1, 0, 0.8)
-        else
-            self.bg:SetEdgeColor(0, 0, 0, 0)
+            self.frame:SetHidden(false)
         end
     end
 
-    -- Single-pass snapshot read + pure equipment analysis
+    local opacity = (sv.bgOpacity ~= nil) and sv.bgOpacity or 25
+    local alpha = zo_clamp(opacity / 100, 0, 1)
+    self.bg:SetCenterColor(0, 0, 0, alpha)
+    if sv.enableReposition then
+        self.bg:SetEdgeColor(0, 1, 0, 0.8)
+    else
+        self.bg:SetEdgeColor(0, 0, 0, 0)
+    end
+
     local snapshot = self:ReadEquipmentSnapshot(sv)
 
     _analyzeOpts.showArmorTraits = (sv.showArmorTraits ~= false)
@@ -556,65 +470,49 @@ function KRT.ISI:UpdateOverlay()
     _analyzeOpts.showAbilityWarning = (sv.showAbilityWarning ~= false)
 
     local report = KRT.ISI_Analyzer.AnalyzeEquipment(snapshot, _analyzeOpts, _report)
-
-    local uiAdapter = KRT.Overlay and KRT.Overlay.GetUIAdapter and KRT.Overlay.GetUIAdapter()
-    local anchorTopLeft = (uiAdapter and uiAdapter.constants and uiAdapter.constants.TOPLEFT) or TOPLEFT or 3
     local y = 0
 
-    -- 1. Warnings (invalid abilities / missing gear)
     local warningCount = report.warnings and #report.warnings or 0
     if warningCount > 0 and report.warningText ~= "" then
-        if self.wWarning then
-            self.wWarning:SetText(report.warningText)
-            self.wWarning:SetHidden(false)
-        end
+        self.wWarning:SetText(report.warningText)
+        self.wWarning:SetHidden(false)
         y = 20 * warningCount + 5
     else
-        if self.wWarning then
-            self.wWarning:SetHidden(true)
-        end
+        self.wWarning:SetHidden(true)
     end
 
-    -- 2. Armor weights & armor traits header row
     if sv.showArmorWeights then
         local weights = report.weights
-        if self.wLight then
-            self.wLight:ClearAnchors()
-            self.wLight:SetAnchor(anchorTopLeft, self.ui, anchorTopLeft, 0, y)
-            self.wLight:SetText(tostring(weights.light))
-            self.wLight:SetColor(unpack(CP_BLUE))
-            self.wLight:SetHidden(false)
-        end
-        if self.wMedium then
-            self.wMedium:SetText(tostring(weights.medium))
-            self.wMedium:SetColor(unpack(CP_GREEN))
-            self.wMedium:SetHidden(false)
-        end
-        if self.wHeavy then
-            self.wHeavy:SetText(tostring(weights.heavy))
-            self.wHeavy:SetColor(unpack(CP_RED))
-            self.wHeavy:SetHidden(false)
-        end
+        self.wLight:ClearAnchors()
+        self.wLight:SetAnchor(TOPLEFT, self.ui, TOPLEFT, 0, y)
+        self.wLight:SetText(tostring(weights.light))
+        self.wLight:SetColor(unpack(CP_BLUE))
+        self.wLight:SetHidden(false)
+
+        self.wMedium:SetText(tostring(weights.medium))
+        self.wMedium:SetColor(unpack(CP_GREEN))
+        self.wMedium:SetHidden(false)
+
+        self.wHeavy:SetText(tostring(weights.heavy))
+        self.wHeavy:SetColor(unpack(CP_RED))
+        self.wHeavy:SetHidden(false)
 
         local armorTraitsTxt = (sv.showArmorTraits ~= false) and (report.armorTraitsText or "") or ""
-        if self.wTraitsShort then
-            if armorTraitsTxt ~= "" then
-                self.wTraitsShort:SetText(armorTraitsTxt)
-                self.wTraitsShort:SetColor(unpack(STAT_COLOR))
-                self.wTraitsShort:SetHidden(false)
-            else
-                self.wTraitsShort:SetHidden(true)
-            end
+        if armorTraitsTxt ~= "" then
+            self.wTraitsShort:SetText(armorTraitsTxt)
+            self.wTraitsShort:SetColor(unpack(STAT_COLOR))
+            self.wTraitsShort:SetHidden(false)
+        else
+            self.wTraitsShort:SetHidden(true)
         end
         y = y + 25
     else
-        if self.wLight then self.wLight:SetHidden(true) end
-        if self.wMedium then self.wMedium:SetHidden(true) end
-        if self.wHeavy then self.wHeavy:SetHidden(true) end
-        if self.wTraitsShort then self.wTraitsShort:SetHidden(true) end
+        self.wLight:SetHidden(true)
+        self.wMedium:SetHidden(true)
+        self.wHeavy:SetHidden(true)
+        self.wTraitsShort:SetHidden(true)
     end
 
-    -- 3. Equipped sets rows (up to 7)
     local colWidth = sv.columnSpacing or 45
     local tagWidth = (sv.showLocationTags ~= false) and (sv.tagSpacing or 40) or 0
     local nameWidth = sv.nameSpacing or 180
@@ -626,21 +524,17 @@ function KRT.ISI:UpdateOverlay()
     for i = 1, 7 do
         local entry = sets and sets[i] or nil
         local row = self.labels[i]
-        local countLabel = row and row.count
-        local tagLabel = row and row.tag
-        local nameLabel = row and row.name
+        if entry then
+            row.count:ClearAnchors()
+            row.count:SetAnchor(TOPLEFT, self.ui, TOPLEFT, 0, y)
+            row.count:SetText(entry.countText or "0/0")
+            row.count:SetColor(unpack(entry.isGreen and GREEN or RED))
+            row.count:SetWidth(colWidth)
+            row.count:SetHidden(false)
 
-        if entry and countLabel and tagLabel and nameLabel then
-            if countLabel.ClearAnchors then countLabel:ClearAnchors() end
-            countLabel:SetAnchor(anchorTopLeft, self.ui, anchorTopLeft, 0, y)
-            countLabel:SetText(entry.countText or "0/0")
-            countLabel:SetColor(unpack(entry.isGreen and GREEN or RED))
-            countLabel:SetWidth(colWidth)
-            countLabel:SetHidden(false)
-
-            tagLabel:SetText(entry.formattedTag or "")
-            tagLabel:SetWidth(tagWidth)
-            tagLabel:SetHidden(false)
+            row.tag:SetText(entry.formattedTag or "")
+            row.tag:SetWidth(tagWidth)
+            row.tag:SetHidden(false)
 
             local nameColor = colorRegular
             if entry.sortCategory == 1 then
@@ -649,41 +543,35 @@ function KRT.ISI:UpdateOverlay()
                 nameColor = colorMythic
             end
 
-            nameLabel:SetText(entry.name or "")
-            nameLabel:SetColor(unpack(nameColor))
-            nameLabel:SetWidth(nameWidth)
-            nameLabel:SetHidden(false)
+            row.name:SetText(entry.name or "")
+            row.name:SetColor(unpack(nameColor))
+            row.name:SetWidth(nameWidth)
+            row.name:SetHidden(false)
 
             y = y + ROW_H
         else
-            if countLabel then countLabel:SetHidden(true) end
-            if tagLabel then tagLabel:SetHidden(true) end
-            if nameLabel then nameLabel:SetHidden(true) end
+            row.count:SetHidden(true)
+            row.tag:SetHidden(true)
+            row.name:SetHidden(true)
         end
     end
 
-    -- 4. Jewelry traits footer row
     local jewelryTraitsTxt = (sv.showJewelryTraits ~= false) and (report.jewelryTraitsText or "") or ""
     if jewelryTraitsTxt ~= "" then
-        if self.wJewelryTraits then
-            self.wJewelryTraits:ClearAnchors()
-            self.wJewelryTraits:SetAnchor(anchorTopLeft, self.ui, anchorTopLeft, 0, y)
-            self.wJewelryTraits:SetText(jewelryTraitsTxt)
-            self.wJewelryTraits:SetColor(unpack(STAT_COLOR))
-            self.wJewelryTraits:SetHidden(false)
-        end
+        self.wJewelryTraits:ClearAnchors()
+        self.wJewelryTraits:SetAnchor(TOPLEFT, self.ui, TOPLEFT, 0, y)
+        self.wJewelryTraits:SetText(jewelryTraitsTxt)
+        self.wJewelryTraits:SetColor(unpack(STAT_COLOR))
+        self.wJewelryTraits:SetHidden(false)
         y = y + ROW_H
     else
-        if self.wJewelryTraits then
-            self.wJewelryTraits:SetHidden(true)
-        end
+        self.wJewelryTraits:SetHidden(true)
     end
 
-    -- 5. Overlay & backdrop dimensions with minimum reposition hitbox height
     local totalWidth = colWidth + tagWidth + nameWidth + 10
     local totalHeight = math.max(y, sv.enableReposition and 40 or 0)
-    if self.frame then self.frame:SetDimensions(totalWidth, totalHeight) end
-    if self.bg then self.bg:SetDimensions(totalWidth, totalHeight) end
+    self.frame:SetDimensions(totalWidth, totalHeight)
+    self.bg:SetDimensions(totalWidth, totalHeight)
 end
 
 -- =========================================================
@@ -697,11 +585,7 @@ end
 
 local function OnInventoryUpdate()
     if not KRT.ISI:IsEnabled() then return end
-    if KRT.DebounceNextFrame then
-        KRT.DebounceNextFrame("IsiibusUpdate", TriggerDebouncedUpdate)
-    else
-        TriggerDebouncedUpdate()
-    end
+    KRT.DebounceNextFrame("IsiibusUpdate", TriggerDebouncedUpdate)
 end
 
 local function OnCombatStateChanged(_, inCombat)
@@ -734,10 +618,8 @@ end
 
 function KRT.ISI:OnActivate(sv)
     self:EnsureOverlay()
-    if self.frame then
-        self.frame:SetEnabled(true)
-        self.frame:ApplyAnchor()
-    end
+    self.frame:SetEnabled(true)
+    self.frame:ApplyAnchor()
     self:UpdateSceneFragments()
 
     self:RegisterEvent(EVENT_INVENTORY_SINGLE_SLOT_UPDATE, {
@@ -746,9 +628,10 @@ function KRT.ISI:OnActivate(sv)
     }, OnInventoryUpdate)
     self:RegisterEvent(EVENT_INVENTORY_FULL_UPDATE, OnInventoryUpdate)
     self:RegisterEvent(EVENT_ACTION_SLOTS_FULL_UPDATE, OnInventoryUpdate)
+    self:RegisterEvent(EVENT_ACTION_SLOT_UPDATED, OnInventoryUpdate)
     self:RegisterEvent(EVENT_PLAYER_COMBAT_STATE, OnCombatStateChanged)
 
-    if self.frame and sv.enableReposition then
+    if sv.enableReposition then
         self.frame:SetRepositioning(true)
     else
         self:UpdateOverlay()
@@ -756,9 +639,7 @@ function KRT.ISI:OnActivate(sv)
 end
 
 function KRT.ISI:OnDeactivate()
-    if KRT.CancelDebounce then
-        KRT.CancelDebounce("IsiibusUpdate")
-    end
+    KRT.CancelDebounce("IsiibusUpdate")
     if self.frame then
         self.frame:SetEnabled(false)
     end
@@ -778,9 +659,7 @@ function KRT.ISI:GetLAMSubmenu()
                 name = "Enable Module",
                 tooltip = "Shows equipped sets and armor weights on the screen.",
                 getFunc = function() return SV().enabled end,
-                setFunc = function(value)
-                    self:SetEnabled(value)
-                end,
+                setFunc = function(value) self:SetEnabled(value) end,
                 default = DEFAULTS.isi.enabled,
             },
             {

@@ -3,7 +3,7 @@
 -- =========================================================
 
 local ADDON_NAME = "KwibusRandomThings"
-local ADDON_VERSION = "1.8.3"
+local ADDON_VERSION = "1.8.4"
 
 -- Global umbrella table (modules attach to this)
 KwibusRandomThings = KwibusRandomThings or {}
@@ -20,23 +20,9 @@ KRT._preLoadSV = {}
 -- Shared Helpers
 -- =========================================================
 
-local function PureDeepCopy(val, seen)
-    if type(val) ~= "table" then return val end
-    if seen[val] then return seen[val] end
-    local copy = {}
-    seen[val] = copy
-    for k, v in pairs(val) do
-        copy[PureDeepCopy(k, seen)] = PureDeepCopy(v, seen)
-    end
-    return copy
-end
-
 function KRT.DeepCopy(val)
     if type(val) ~= "table" then return val end
-    if type(ZO_DeepTableCopy) == "function" then
-        return ZO_DeepTableCopy(val)
-    end
-    return PureDeepCopy(val, {})
+    return ZO_DeepTableCopy(val)
 end
 
 function KRT.DeepMergeDefaults(target, source)
@@ -46,7 +32,7 @@ function KRT.DeepMergeDefaults(target, source)
             if type(target[k]) == "table" then
                 KRT.DeepMergeDefaults(target[k], v)
             elseif target[k] == nil then
-                target[k] = KRT.DeepCopy(v)
+                target[k] = ZO_DeepTableCopy(v)
             end
         elseif target[k] == nil then
             target[k] = v
@@ -57,20 +43,11 @@ end
 
 function KRT.ClearTable(t)
     if type(t) ~= "table" then return end
-    if type(ZO_ClearTable) == "function" then
-        ZO_ClearTable(t)
-        return
-    end
-    for k in pairs(t) do
-        t[k] = nil
-    end
+    ZO_ClearTable(t)
 end
 
 local function Clamp01(x)
-    local n = tonumber(x) or 0
-    if n < 0 then return 0 end
-    if n > 1 then return 1 end
-    return n
+    return zo_clamp(tonumber(x) or 0, 0, 1)
 end
 
 function KRT.RGBToHex(r, g, b)
@@ -85,7 +62,7 @@ function KRT.IsNonEmptyString(s)
 end
 
 -- =========================================================
--- Injectable Runtime Adapter & Next-Frame Debounce Batcher
+-- Next-Frame Debounce Batcher
 -- =========================================================
 
 -- Static dual-queue executor prevents inline closure/table allocations and batches debounces
@@ -94,85 +71,13 @@ local _processingQueue = {}
 local _isDebounceScheduled = false
 local _debounceTimerHandle = nil
 
-local DEFAULT_RUNTIME = {
-    registerEvent = function(ns, event, fn)
-        EVENT_MANAGER:RegisterForEvent(ns, event, fn)
-    end,
-    addFilter = function(ns, event, filterType, filterVal)
-        EVENT_MANAGER:AddFilterForEvent(ns, event, filterType, filterVal)
-    end,
-    unregisterEvent = function(ns, event)
-        EVENT_MANAGER:UnregisterForEvent(ns, event)
-    end,
-    registerUpdate = function(ns, intervalMs, fn)
-        EVENT_MANAGER:RegisterForUpdate(ns, intervalMs, fn)
-    end,
-    unregisterUpdate = function(ns)
-        EVENT_MANAGER:UnregisterForUpdate(ns)
-    end,
-    callLater = function(fn, delayMs)
-        if type(zo_callLater) == "function" then
-            return zo_callLater(fn, delayMs)
-        end
-        return nil
-    end,
-    removeCallLater = function(handle)
-        if handle ~= nil and type(zo_removeCallLater) == "function" then
-            zo_removeCallLater(handle)
-        end
-    end,
-    nowMs = function()
-        if type(GetGameTimeMilliseconds) == "function" then
-            return GetGameTimeMilliseconds()
-        end
-        return os.clock() * 1000
-    end,
-    nowSec = function()
-        if type(GetTimeStamp) == "function" then
-            return GetTimeStamp()
-        end
-        return os.time()
-    end,
-}
-
-local function BuildRuntime(overrides)
-    local rt = {}
-    for k, v in pairs(DEFAULT_RUNTIME) do
-        rt[k] = v
-    end
-    if type(overrides) == "table" then
-        for k, v in pairs(overrides) do
-            rt[k] = v
-        end
-    end
-    return rt
-end
-
-local _runtime = BuildRuntime(nil)
-
-function KRT.GetRuntime()
-    return _runtime
-end
-
-function KRT.SetRuntime(adapter)
-    if _debounceTimerHandle ~= nil and _runtime and _runtime.removeCallLater then
-        _runtime.removeCallLater(_debounceTimerHandle)
-    end
-    _runtime = BuildRuntime(adapter)
-    KRT.ClearTable(_debounceQueue)
-    KRT.ClearTable(_processingQueue)
-    _isDebounceScheduled = false
-    _debounceTimerHandle = nil
-    return _runtime
-end
-
 local function CancelDebounceTimerIfEmpty()
     if _isDebounceScheduled and next(_debounceQueue) == nil then
         _isDebounceScheduled = false
         local handle = _debounceTimerHandle
         _debounceTimerHandle = nil
         if handle ~= nil then
-            KRT.GetRuntime().removeCallLater(handle)
+            zo_removeCallLater(handle)
         end
     end
 end
@@ -187,7 +92,7 @@ local function ProcessDebounceQueue()
             fn()
         end
     end
-    KRT.ClearTable(_processingQueue)
+    ZO_ClearTable(_processingQueue)
 end
 
 function KRT.DebounceNextFrame(key, fn)
@@ -200,7 +105,7 @@ function KRT.DebounceNextFrame(key, fn)
     _debounceQueue[key] = fn
     if not _isDebounceScheduled then
         _isDebounceScheduled = true
-        local handle = KRT.GetRuntime().callLater(ProcessDebounceQueue, 0)
+        local handle = zo_callLater(ProcessDebounceQueue, 0)
         if _isDebounceScheduled then
             _debounceTimerHandle = handle
         end
@@ -237,7 +142,7 @@ end
 -- Managed Module Lifecycle & Registry
 -- =========================================================
 
-local ModuleMixin = {}
+local ModuleMixin = ZO_Object:Subclass()
 
 function ModuleMixin:SV()
     if KRT.sv then
@@ -279,13 +184,12 @@ function ModuleMixin:RegisterEventNamed(key, event, filters, fn)
     if key == nil or event == nil or type(fn) ~= "function" then return end
     self:UnregisterEvent(key)
     local ns = "KRT_" .. tostring(self.id) .. "_ev_" .. tostring(key)
-    local rt = KRT.GetRuntime()
     self._events[key] = { ns = ns, event = event }
-    rt.registerEvent(ns, event, fn)
+    EVENT_MANAGER:RegisterForEvent(ns, event, fn)
     if type(filters) == "table" then
         for _, f in ipairs(filters) do
             if type(f) == "table" and f[1] ~= nil then
-                rt.addFilter(ns, event, f[1], f[2])
+                EVENT_MANAGER:AddFilterForEvent(ns, event, f[1], f[2])
             end
         end
     end
@@ -302,16 +206,15 @@ function ModuleMixin:UnregisterEvent(eventOrKey)
     end
     if rec then
         self._events[lookupKey] = nil
-        KRT.GetRuntime().unregisterEvent(rec.ns, rec.event)
+        EVENT_MANAGER:UnregisterForEvent(rec.ns, rec.event)
     end
 end
 
 function ModuleMixin:UnregisterAllEvents()
-    local rt = KRT.GetRuntime()
     for key, rec in pairs(self._events) do
         self._events[key] = nil
         if rec then
-            rt.unregisterEvent(rec.ns, rec.event)
+            EVENT_MANAGER:UnregisterForEvent(rec.ns, rec.event)
         end
     end
 end
@@ -321,7 +224,7 @@ function ModuleMixin:RegisterUpdate(key, intervalMs, fn)
     self:UnregisterUpdate(key)
     local ns = "KRT_" .. tostring(self.id) .. "_upd_" .. tostring(key)
     self._updates[key] = ns
-    KRT.GetRuntime().registerUpdate(ns, intervalMs, fn)
+    EVENT_MANAGER:RegisterForUpdate(ns, intervalMs, fn)
 end
 
 function ModuleMixin:UnregisterUpdate(key)
@@ -329,16 +232,15 @@ function ModuleMixin:UnregisterUpdate(key)
     local ns = self._updates[key]
     if ns then
         self._updates[key] = nil
-        KRT.GetRuntime().unregisterUpdate(ns)
+        EVENT_MANAGER:UnregisterForUpdate(ns)
     end
 end
 
 function ModuleMixin:UnregisterAllUpdates()
-    local rt = KRT.GetRuntime()
     for key, ns in pairs(self._updates) do
         self._updates[key] = nil
         if ns then
-            rt.unregisterUpdate(ns)
+            EVENT_MANAGER:UnregisterForUpdate(ns)
         end
     end
 end
@@ -360,7 +262,7 @@ function ModuleMixin:SetTimer(key, delayMs, fn)
         end
         fn()
     end
-    myHandle = KRT.GetRuntime().callLater(wrapper, delayMs)
+    myHandle = zo_callLater(wrapper, delayMs)
     if not fired and myHandle ~= nil then
         self._timers[key] = myHandle
     end
@@ -372,16 +274,15 @@ function ModuleMixin:CancelTimer(key)
     local handle = self._timers[key]
     if handle ~= nil then
         self._timers[key] = nil
-        KRT.GetRuntime().removeCallLater(handle)
+        zo_removeCallLater(handle)
     end
 end
 
 function ModuleMixin:CancelAllTimers()
-    local rt = KRT.GetRuntime()
     for key, handle in pairs(self._timers) do
         self._timers[key] = nil
         if handle ~= nil then
-            rt.removeCallLater(handle)
+            zo_removeCallLater(handle)
         end
     end
 end
@@ -464,41 +365,36 @@ local function AttachLifecycle(mod)
     mod._cleanups = mod._cleanups or {}
     mod._active = mod._active or false
     mod._svCache = nil
-
-    for name, fn in pairs(ModuleMixin) do
-        if mod[name] == nil then
-            mod[name] = fn
-        end
-    end
+    setmetatable(mod, { __index = ModuleMixin })
 end
 
-function KRT:RegisterModule(mod)
+function KRT.RegisterModule(mod)
     if type(mod) ~= "table" then return nil end
     if not KRT.IsNonEmptyString(mod.id) then return nil end
 
     AttachLifecycle(mod)
 
-    local existing = self.modulesById[mod.id]
+    local existing = KRT.modulesById[mod.id]
     if existing == mod then
         return mod
     elseif existing then
-        for i, m in ipairs(self.modules) do
+        for i, m in ipairs(KRT.modules) do
             if m.id == mod.id then
-                self.modules[i] = mod
+                KRT.modules[i] = mod
                 break
             end
         end
     else
-        table.insert(self.modules, mod)
+        table.insert(KRT.modules, mod)
     end
 
-    self.modulesById[mod.id] = mod
+    KRT.modulesById[mod.id] = mod
     return mod
 end
 
-function KRT:DefineModule(spec)
+function KRT.DefineModule(spec)
     if type(spec) ~= "table" then return nil end
-    return self:RegisterModule(spec)
+    return KRT.RegisterModule(spec)
 end
 
 -- =========================================================
@@ -559,7 +455,6 @@ end
 
 local function BuildUnifiedSettings()
     local LAM = LibAddonMenu2
-    if not LAM then return end
 
     local panelData = {
         type = "panel",
@@ -580,14 +475,12 @@ local function BuildUnifiedSettings()
         return str:gsub("|c%x%x%x%x%x%x", ""):gsub("|r", "")
     end
 
-    -- Collect all module submenus
     for _, mod in ipairs(KRT.modules) do
         if mod.id and mod.GetLAMSubmenu then
             local sub = mod:GetLAMSubmenu()
             if sub and sub.controls then
                 local clean = StripColorCodes(sub.name or mod.id)
                 if clean == "" then clean = mod.id:upper() end
-                -- Use full clean module name by default, allowing optional tabName override
                 local tabLabel = mod.tabName or mod.shortName or clean
 
                 local item = {
@@ -601,7 +494,6 @@ local function BuildUnifiedSettings()
                 table.insert(moduleList, item)
                 moduleMap[mod.id] = item
 
-                -- Give submenu a unique global reference so we can grab the created control
                 sub.reference = "KRT_Submenu_" .. mod.id
                 table.insert(options, sub)
             end
@@ -610,7 +502,6 @@ local function BuildUnifiedSettings()
 
     if #moduleList == 0 then return end
 
-    -- Determine initial active tab
     local activeModuleId = moduleList[1].id
     if KRT.sv and KRT.sv.lastActiveModule and moduleMap[KRT.sv.lastActiveModule] then
         activeModuleId = KRT.sv.lastActiveModule
@@ -660,7 +551,6 @@ local function BuildUnifiedSettings()
             end
         end
 
-        -- Keep scroll container positioned below the tab bar
         if panelControl.container then
             panelControl.container:ClearAnchors()
             panelControl.container:SetAnchor(TOPLEFT, tabBar, BOTTOMLEFT, 0, 8)
@@ -675,12 +565,10 @@ local function BuildUnifiedSettings()
             KRT.sv.lastActiveModule = targetId
         end
 
-        -- Update tab buttons appearance
         for i, item in ipairs(moduleList) do
             local btn = tabButtons[i]
             if btn then
-                local isCurrent = (item.id == activeModuleId)
-                if isCurrent then
+                if item.id == activeModuleId then
                     btn:SetText("|cFFD700[ " .. item.tabName .. " ]|r")
                 else
                     btn:SetText("|cCCCCCC" .. item.tabName .. "|r")
@@ -688,7 +576,6 @@ local function BuildUnifiedSettings()
             end
         end
 
-        -- Switch module submenus visibility and anchor to top of scroll
         for _, item in ipairs(moduleList) do
             local subCtrl = submenus[item.id]
             if subCtrl then
@@ -714,7 +601,6 @@ local function BuildUnifiedSettings()
             end
         end
 
-        -- Reset scroll position so new tab starts at top
         if panelControl and panelControl.container then
             ZO_Scroll_ResetToTop(panelControl.container)
         end
@@ -726,21 +612,18 @@ local function BuildUnifiedSettings()
 
         local wm = WINDOW_MANAGER
 
-        -- Create compact pinned tab bar directly on panel (outside scroll container)
         tabBar = wm:CreateControl("KRT_SettingsTabBar", panel, CT_CONTROL)
         local topOffsetY = GetHeaderBottomY(panel)
         tabBar:SetAnchor(TOPLEFT, panel, TOPLEFT, 0, topOffsetY)
         tabBar:SetAnchor(TOPRIGHT, panel, TOPRIGHT, -14, topOffsetY)
         tabBar:SetHeight(74)
 
-        -- Re-anchor scroll container below the pinned tab bar
         if panel.container then
             panel.container:ClearAnchors()
             panel.container:SetAnchor(TOPLEFT, tabBar, BOTTOMLEFT, 0, 8)
             panel.container:SetAnchor(BOTTOMRIGHT, panel, BOTTOMRIGHT, -3, -3)
         end
 
-        -- Create compact tab buttons
         tabButtons = {}
         for _, item in ipairs(moduleList) do
             local btn = wm:CreateControlFromVirtual("KRT_TabBtn_" .. item.id, tabBar, "ZO_DefaultButton")
@@ -763,50 +646,23 @@ local function BuildUnifiedSettings()
     end
 
     panelControl = LAM:RegisterAddonPanel(ADDON_NAME .. "_Panel", panelData)
+    LAM:RegisterOptionControls(ADDON_NAME .. "_Panel", options)
 
-    -- Hook submenu creation so non-active modules start hidden the exact microsecond they are built
-    if LAMCreateControl and LAMCreateControl.submenu then
-        local origCreateSubmenu = LAMCreateControl.submenu
-        LAMCreateControl.submenu = function(parent, submenuData, controlName)
-            local subCtrl = origCreateSubmenu(parent, submenuData, controlName)
-            local ref = controlName or (submenuData and submenuData.reference)
-            if ref and ref:find("^KRT_Submenu_") then
-                local modId = ref:gsub("^KRT_Submenu_", "")
-                submenus[modId] = subCtrl
-
+    CALLBACK_MANAGER:RegisterCallback("LAM-PanelControlsCreated", function(createdPanel)
+        if createdPanel ~= panelControl then return end
+        InitializeTabBar(panelControl)
+        for _, item in ipairs(moduleList) do
+            local subCtrl = _G["KRT_Submenu_" .. item.id]
+            if subCtrl then
+                submenus[item.id] = subCtrl
                 if subCtrl.arrow then subCtrl.arrow:SetHidden(true) end
                 if subCtrl.btmToggle then subCtrl.btmToggle:SetHidden(true) end
                 if subCtrl.label then subCtrl.label:SetHandler("OnMouseUp", nil) end
                 if subCtrl.icon then subCtrl.icon:SetHandler("OnMouseUp", nil) end
-
-                if modId == activeModuleId then
-                    subCtrl:SetHidden(false)
-                    subCtrl.open = true
-                    if subCtrl.scroll then
-                        subCtrl.scroll:SetResizeToFitDescendents(true)
-                        subCtrl.scroll:SetResizeToFitConstrains(ANCHOR_CONSTRAINS_XY)
-                        subCtrl.scroll:SetResizeToFitPadding(5, 20)
-                    end
-                    subCtrl:ClearAnchors()
-                    subCtrl:SetAnchor(TOPLEFT, panelControl.scroll, TOPLEFT, 0, 0)
-                    subCtrl:SetAnchor(TOPRIGHT, panelControl.scroll, TOPRIGHT, 0, 0)
-                else
-                    subCtrl:SetHidden(true)
-                    subCtrl.open = false
-                    if subCtrl.scroll then
-                        subCtrl.scroll:SetResizeToFitDescendents(false)
-                        subCtrl.scroll:SetHeight(0)
-                    end
-                end
             end
-            return subCtrl
         end
-    end
-
-    -- Create tab bar immediately so it is rendered instantly with zero waiting
-    InitializeTabBar(panelControl)
-
-    LAM:RegisterOptionControls(ADDON_NAME .. "_Panel", options)
+        SwitchToModule(activeModuleId)
+    end)
 
     CALLBACK_MANAGER:RegisterCallback("LAM-PanelOpened", function(openedPanel)
         if openedPanel == panelControl then
@@ -822,14 +678,13 @@ end
 
 function KRT._Bootstrap(svTable)
     KRT.sv = svTable or {}
-    KRT.ClearTable(KRT._preLoadSV)
+    ZO_ClearTable(KRT._preLoadSV)
 
     for _, mod in ipairs(KRT.modules) do
         mod._svCache = nil
         mod._active = false
     end
 
-    -- Create/merge SV per module, initialize, and activate enabled modules
     for _, mod in ipairs(KRT.modules) do
         local id = mod.id
         local defaults = mod.defaults
@@ -856,16 +711,14 @@ function KRT._Bootstrap(svTable)
         end
     end
 
-    if LibAddonMenu2 then
-        BuildUnifiedSettings()
-    end
+    BuildUnifiedSettings()
 end
 
 local function OnAddOnLoaded(_, addonName)
     if addonName ~= ADDON_NAME then return end
     EVENT_MANAGER:UnregisterForEvent(ADDON_NAME, EVENT_ADD_ON_LOADED)
 
-    -- IMPORTANT: pass empty defaults so ZO_SavedVars doesn't do nested merging for us
+    -- Pass empty defaults so ZO_SavedVars doesn't overwrite module-level nested defaults
     local sv = ZO_SavedVars:NewAccountWide("KwibusRandomThingsSV", 1, nil, {}, GetWorldName())
     KRT._Bootstrap(sv)
 end

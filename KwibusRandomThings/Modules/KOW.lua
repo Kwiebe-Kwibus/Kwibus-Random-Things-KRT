@@ -30,7 +30,7 @@ KRT.KOW = {
     _isShowing = nil,
 }
 
-KRT:DefineModule(KRT.KOW)
+KRT.DefineModule(KRT.KOW)
 
 -- =========================================================
 -- Overlay
@@ -56,7 +56,6 @@ function KRT.KOW:EnsureOverlay()
             reposition = "enableReposition",
             scale = "fontScale",
             text = "text",
-            side = "textSide",
             alignment = "textSide",
             color = "color",
         },
@@ -100,7 +99,6 @@ function KRT.KOW:UpdateDisplay(hasBuff)
     if not (sv and sv.enabled and self:IsActive()) then
         self._isShowing = false
         self.overlay:Hide(true)
-        self.overlay:SyncSceneFragments({ show = false })
         return
     end
 
@@ -120,10 +118,8 @@ function KRT.KOW:UpdateDisplay(hasBuff)
 
     if shouldShow then
         self.overlay:Show()
-        self.overlay:SyncSceneFragments({ show = true })
     else
         self.overlay:Hide()
-        self.overlay:SyncSceneFragments({ show = false })
     end
 end
 
@@ -172,18 +168,21 @@ end
 -- =========================================================
 
 function KRT.KOW:GetLAMSubmenu()
-    local overlay = self:EnsureOverlay()
     local controls = {
         {
             type = "checkbox",
             name = "Enable Module",
             getFunc = function() return self:SV().enabled end,
             setFunc = function(v) self:SetEnabled(v) end,
+            default = DEFAULTS.kow.enabled,
             width = "full",
         },
     }
 
-    overlay:AppendPositionLAMControls(controls, {
+    KRT.Overlay.AppendPositionLAMControls(controls, {
+        getSV = function() return self:SV() end,
+        getOverlay = function() return self:EnsureOverlay() end,
+        repositionDefault = DEFAULTS.kow.enableReposition,
         repositionTooltip = "Allows you to drag and reposition the reminder overlay.",
     })
 
@@ -194,8 +193,11 @@ function KRT.KOW:GetLAMSubmenu()
         getFunc = function() return self:SV().text end,
         setFunc = function(v)
             self:SV().text = IsNonEmptyString(v) and v or DEFAULTS.kow.text
-            self:EnsureOverlay():ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
+            end
         end,
+        default = DEFAULTS.kow.text,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }
@@ -209,8 +211,11 @@ function KRT.KOW:GetLAMSubmenu()
         end,
         setFunc = function(r, g, b)
             self:SV().color = { r = r, g = g, b = b }
-            self:EnsureOverlay():ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
+            end
         end,
+        default = DEFAULTS.kow.color,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }
@@ -224,8 +229,11 @@ function KRT.KOW:GetLAMSubmenu()
         getFunc = function() return self:SV().fontScale end,
         setFunc = function(v)
             self:SV().fontScale = v
-            self:EnsureOverlay():ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
+            end
         end,
+        default = DEFAULTS.kow.fontScale,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }
@@ -238,8 +246,11 @@ function KRT.KOW:GetLAMSubmenu()
         getFunc = function() return self:SV().textSide end,
         setFunc = function(v)
             self:SV().textSide = v
-            self:EnsureOverlay():ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
+            end
         end,
+        default = DEFAULTS.kow.textSide,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }

@@ -15,7 +15,7 @@ local DEFAULTS = {
 
 local DEFAULT_PREVIEW_TEXT = "Reset notification will appear here"
 
-local KWR = KRT:DefineModule({
+local KWR = KRT.DefineModule({
     id = "kwr",
     defaults = DEFAULTS,
     DIFF_NORMAL = 1,
@@ -27,10 +27,7 @@ local KWR = KRT:DefineModule({
 KRT.KWR = KWR
 
 local function ClampScale(val)
-    local n = tonumber(val) or 1.0
-    if n < 0.5 then return 0.5 end
-    if n > 2.0 then return 2.0 end
-    return n
+    return zo_clamp(tonumber(val) or 1.0, 0.5, 2.0)
 end
 
 function KWR:DiffToColored(diff)
@@ -39,11 +36,7 @@ function KWR:DiffToColored(diff)
 end
 
 function KWR:BuildMessageText(diffText)
-    local text = tostring(diffText or "")
-    if type(zo_strformat) == "function" then
-        return zo_strformat("Instance reset. Difficulty: <<1>> – charge ult", text)
-    end
-    return "Instance reset. Difficulty: " .. text .. " – charge ult"
+    return zo_strformat("Instance reset. Difficulty: <<1>> – charge ult", tostring(diffText or ""))
 end
 
 function KWR:ShouldOverlayBeEnabled()
@@ -102,22 +95,20 @@ function KWR:ShowNotification(textNoOuterColor)
     local c = sv.color or DEFAULTS.color
     if sv.showCSA then
         local overlay = self:EnsureOverlay()
-        if overlay then
-            if not overlay:IsEnabled() then
-                overlay:SetEnabled(true)
-            end
-            overlay:Show({
-                text = textNoOuterColor,
-                color = c,
-                durationMs = sv.lifespanMs or DEFAULTS.lifespanMs,
-            })
+        if not overlay:IsEnabled() then
+            overlay:SetEnabled(true)
         end
+        overlay:Show({
+            text = textNoOuterColor,
+            color = c,
+            durationMs = sv.lifespanMs or DEFAULTS.lifespanMs,
+        })
     elseif self.overlay then
         self.overlay:Hide(true)
     end
 
-    if sv.showChat and CHAT_SYSTEM and CHAT_SYSTEM.AddMessage then
-        CHAT_SYSTEM:AddMessage(KRT.RGBToHex(c.r, c.g, c.b) .. textNoOuterColor .. "|r")
+    if sv.showChat then
+        CHAT_ROUTER:AddSystemMessage(KRT.RGBToHex(c.r, c.g, c.b) .. textNoOuterColor .. "|r")
     end
 end
 
@@ -136,11 +127,11 @@ function KWR:OnInitialize()
 end
 
 function KWR:OnActivate()
-    local overlay = self:EnsureOverlay()
-    if overlay then
+    if self:ShouldOverlayBeEnabled() then
+        local overlay = self:EnsureOverlay()
         overlay:ApplyAnchor()
         overlay:ApplyStyle()
-        overlay:SetEnabled(self:ShouldOverlayBeEnabled())
+        overlay:SetEnabled(true)
     end
 
     if KRT.InstanceMonitor and KRT.InstanceMonitor.SubscribeDifficultyReset then
@@ -161,7 +152,6 @@ function KWR:OnDeactivate()
 end
 
 function KWR:GetLAMSubmenu()
-    local overlay = self:EnsureOverlay()
     local controls = {
         {
             type = "checkbox",
@@ -179,6 +169,8 @@ function KWR:GetLAMSubmenu()
                 self:SV().showCSA = v
                 if self.overlay then
                     self.overlay:SetEnabled(self:ShouldOverlayBeEnabled())
+                elseif v and self:IsActive() then
+                    self:EnsureOverlay():SetEnabled(true)
                 end
             end,
             default = DEFAULTS.showCSA,
@@ -196,7 +188,10 @@ function KWR:GetLAMSubmenu()
         },
     }
 
-    overlay:AppendPositionLAMControls(controls, {
+    KRT.Overlay.AppendPositionLAMControls(controls, {
+        getSV = function() return self:SV() end,
+        getOverlay = function() return self:EnsureOverlay() end,
+        svKeys = { reposition = "keepVisible" },
         repositionName = "Enable Repositioning (Drag)",
         repositionTooltip = "Keeps the notification on screen so it can be dragged to a new position.",
         repositionDefault = DEFAULTS.keepVisible,
@@ -219,6 +214,7 @@ function KWR:GetLAMSubmenu()
                 self.overlay:ApplyStyle()
             end
         end,
+        default = DEFAULTS.color,
         width = "full",
         disabled = function() return not self:SV().enabled end,
     }
@@ -231,9 +227,8 @@ function KWR:GetLAMSubmenu()
         getFunc = function() return math.floor((self:SV().textScale or 1.0) * 100 + 0.5) end,
         setFunc = function(v)
             self:SV().textScale = ClampScale((tonumber(v) or 100) / 100)
-            local ov = self:EnsureOverlay()
-            if ov then
-                ov:ApplyStyle()
+            if self.overlay then
+                self.overlay:ApplyStyle()
             end
         end,
         default = math.floor(DEFAULTS.textScale * 100 + 0.5),

@@ -1,15 +1,14 @@
 -- =========================================================
 -- Kwibus Basegame HUD Movers (KPIP)
 -- =========================================================
--- Makes base-game ESO HUD overlays (Player Interaction Prompt,
--- Interact Text, XP/Champion Bar, Objective & Resurrection Meter,
--- Battleground Score, Siege Ram, Tutorials, Synergy Prompt,
--- Active Combat Tips, Quest Tracker, and Golden Pursuits)
--- repositionable, scalable, and optionally hidden, cleanly restoring
--- vanilla parents, anchors, scales, and visibility on disable.
+-- Makes base-game ESO HUD overlays repositionable, scalable,
+-- and optionally hidden, cleanly restoring vanilla parents,
+-- anchors, scales, and fragment visibility on disable.
 
 KwibusRandomThings = KwibusRandomThings or {}
 local KRT = KwibusRandomThings
+
+local HIDE_REASON = "KRT_KPIP"
 
 local ELEMENT_SPECS = {
     {
@@ -26,7 +25,7 @@ local ELEMENT_SPECS = {
         previewText = "Player Interaction Prompt\n(Drag to Reposition)",
         resolveControl = function() return ZO_PlayerToPlayerAreaPromptContainer end,
         extraShowControls = function() return { ZO_PlayerToPlayerArea } end,
-        hookObject = function() return PLAYER_TO_PLAYER end,
+        hookObject = function() return ZO_PlayerToPlayer end,
         hookMethods = { "ApplyPlatformStyle" },
     },
     {
@@ -43,7 +42,7 @@ local ELEMENT_SPECS = {
         previewText = "Interact Text (Reticle)\n(Drag to Reposition)",
         resolveControl = function() return ZO_ReticleContainerInteract end,
         extraShowControls = function() return { ZO_ReticleContainer } end,
-        hookObject = function() return RETICLE end,
+        hookObject = function() return ZO_Reticle end,
         hookMethods = { "ApplyPlatformStyle" },
     },
     {
@@ -59,6 +58,7 @@ local ELEMENT_SPECS = {
         minHeight = 48,
         previewText = "Experience / Champion Bar\n(Drag to Reposition)",
         resolveControl = function() return ZO_PlayerProgress end,
+        -- PlayerProgressBar class is local in ZOS source
         hookObject = function() return PLAYER_PROGRESS_BAR end,
         hookMethods = { "RefreshTemplate", "Show" },
     },
@@ -76,6 +76,7 @@ local ELEMENT_SPECS = {
         previewText = "Objective & Resurrection Meter\n(Drag to Reposition)",
         resolveControl = function() return ZO_ObjectiveCaptureMeter end,
         extraShowControls = function() return { ZO_ObjectiveCapture } end,
+        -- ZO_ObjectiveCaptureMeter class is local in ZOS source
         hookObject = function() return OBJECTIVE_CAPTURE_METER end,
         hookMethods = { "ApplyPlatformStyle", "ServerUpdate" },
     },
@@ -92,6 +93,7 @@ local ELEMENT_SPECS = {
         minHeight = 56,
         previewText = "Battleground Score\n(Drag to Reposition)",
         resolveControl = function() return ZO_BattlegroundHUDFragmentTopLevel end,
+        -- BattlegroundHUDFragment class is local in ZOS source
         hookObject = function() return BATTLEGROUND_HUD_FRAGMENT end,
         hookMethods = { "ApplyPlatformStyle", "Show" },
     },
@@ -108,7 +110,7 @@ local ELEMENT_SPECS = {
         minHeight = 48,
         previewText = "Siege Ram\n(Drag to Reposition)",
         resolveControl = function() return ZO_RamTopLevel end,
-        hookObject = function() return ZO_RAM end,
+        hookObject = function() return ZO_Ram end,
         hookMethods = { "UpdateVisibility", "UpdateRam" },
     },
     {
@@ -124,15 +126,12 @@ local ELEMENT_SPECS = {
         minHeight = 64,
         previewText = "Tutorials (Brief HUD)\n(Drag to Reposition)",
         resolveControl = function()
-            local handler = TUTORIAL_SYSTEM and TUTORIAL_SYSTEM.tutorialHandlers and TUTORIAL_TYPE_HUD_BRIEF
+            local handler = TUTORIAL_SYSTEM and TUTORIAL_SYSTEM.tutorialHandlers
                 and TUTORIAL_SYSTEM.tutorialHandlers[TUTORIAL_TYPE_HUD_BRIEF]
             return ZO_TutorialBriefHudTip or (handler and handler.tutorial)
         end,
         extraShowControls = function() return { ZO_Tutorial } end,
-        hookObject = function()
-            return TUTORIAL_SYSTEM and TUTORIAL_SYSTEM.tutorialHandlers and TUTORIAL_TYPE_HUD_BRIEF
-                and TUTORIAL_SYSTEM.tutorialHandlers[TUTORIAL_TYPE_HUD_BRIEF]
-        end,
+        hookObject = function() return ZO_BriefHudTutorial end,
         hookMethods = { "DisplayTutorial", "OnDisplayTutorial" },
     },
     {
@@ -149,7 +148,7 @@ local ELEMENT_SPECS = {
         previewText = "Synergy Prompt\n(Drag to Reposition)",
         resolveControl = function() return ZO_SynergyTopLevelContainer end,
         extraShowControls = function() return { ZO_SynergyTopLevel } end,
-        hookObject = function() return SYNERGY end,
+        hookObject = function() return ZO_Synergy end,
         hookMethods = { "OnSynergyAbilityChanged", "ApplyTextStyle" },
     },
     {
@@ -166,7 +165,7 @@ local ELEMENT_SPECS = {
         previewText = "Active Combat Tips\n(Drag to Reposition)",
         resolveControl = function() return ZO_ActiveCombatTipsTip end,
         extraShowControls = function() return { ZO_ActiveCombatTips } end,
-        hookObject = function() return ACTIVE_COMBAT_TIP_SYSTEM end,
+        hookObject = function() return ZO_ActiveCombatTip end,
         hookMethods = { "ApplyStyle", "RefreshTip", "OnGamepadPreferredModeChanged", "OnDisplayActiveCombatTip" },
     },
     {
@@ -183,18 +182,8 @@ local ELEMENT_SPECS = {
         previewText = "Quest Tracker\n(Drag to Reposition)",
         resolveControl = function() return ZO_FocusedQuestTrackerPanel end,
         detachParent = function() return ZO_HUDTrackers end,
-        extraHooks = {
-            {
-                object = function() return HUD_TRACKER_MANAGER end,
-                methods = { "RefreshLayout", "OnAnchorStateChanged" },
-            },
-        },
-        onRestore = function()
-            if HUD_TRACKER_MANAGER and type(HUD_TRACKER_MANAGER.RefreshLayout) == "function" then
-                HUD_TRACKER_MANAGER:RefreshLayout()
-            end
-        end,
-        hookObject = function() return FOCUSED_QUEST_TRACKER end,
+        onRestore = function() HUD_TRACKER_MANAGER:RefreshLayout() end,
+        hookObject = function() return ZO_Tracker end,
         hookMethods = { "ApplyPlatformStyle", "Update", "InitialTrackingUpdate" },
     },
     {
@@ -203,6 +192,7 @@ local ELEMENT_SPECS = {
         description = "Targets |c00FFFFZO_TimedActivityTracker_TL|r (Golden Pursuits / Promotional Events & Tamriel Tomes HUD tracker). Separate from the Quest Tracker.",
         defaultEnabled = false,
         supportsHide = true,
+        getFragment = function() return TIMED_ACTIVITY_TRACKER_FRAGMENT end,
         defaultX = 620,
         defaultY = -60,
         width = 360,
@@ -212,18 +202,8 @@ local ELEMENT_SPECS = {
         previewText = "Golden Pursuits\n(Drag to Reposition)",
         resolveControl = function() return ZO_TimedActivityTracker_TL end,
         detachParent = function() return ZO_HUDTrackers end,
-        extraHooks = {
-            {
-                object = function() return HUD_TRACKER_MANAGER end,
-                methods = { "RefreshLayout", "OnAnchorStateChanged" },
-            },
-        },
-        onRestore = function()
-            if HUD_TRACKER_MANAGER and type(HUD_TRACKER_MANAGER.RefreshLayout) == "function" then
-                HUD_TRACKER_MANAGER:RefreshLayout()
-            end
-        end,
-        hookObject = function() return TIMED_ACTIVITY_TRACKER end,
+        onRestore = function() HUD_TRACKER_MANAGER:RefreshLayout() end,
+        hookObject = function() return ZO_TimedActivityTracker end,
         hookMethods = { "ApplyPlatformStyle", "Update", "RefreshAnchors" },
     },
 }
@@ -257,29 +237,21 @@ KRT.KPIP = {
     ELEMENT_SPECS = ELEMENT_SPECS,
 
     overlays = {},
-    overlay = nil, -- primary prompt overlay alias
+    overlay = nil,
 
     _originals = {},
     _hookedControls = {},
     _hookedMethods = {},
-    _hooksInstalled = false,
 }
 
-KRT:DefineModule(KRT.KPIP)
+KRT.DefineModule(KRT.KPIP)
 
 -- =========================================================
 -- Helpers & SavedVariables
 -- =========================================================
 
 local function ClampScale(val)
-    local n = tonumber(val) or 1.0
-    if n < 0.5 then return 0.5 end
-    if n > 2.0 then return 2.0 end
-    return n
-end
-
-local function Round(v)
-    return math.floor(v + 0.5)
+    return zo_clamp(tonumber(val) or 1.0, 0.5, 2.0)
 end
 
 function KRT.KPIP:GetElementSpec(elementId)
@@ -310,7 +282,6 @@ function KRT.KPIP:GetElementSV(elementId)
     return elemSV
 end
 
--- Migrates legacy top-level single-prompt keys (v1.6.0-pre) into sv.elements.prompt.
 function KRT.KPIP:MigrateLegacyPromptSV(sv)
     if type(sv) ~= "table" then return end
     local promptSV = self:GetElementSV("prompt")
@@ -375,30 +346,24 @@ function KRT.KPIP:CaptureOriginalLayout(elementId, target)
     if self._originals[elementId] or not target then return end
 
     local anchors = {}
-    if target.GetAnchor then
-        for idx = 0, 1 do
-            local isValid, point, relativeTo, relativePoint, offsetX, offsetY, constraints = target:GetAnchor(idx)
-            if isValid then
-                table.insert(anchors, {
-                    point = point,
-                    relativeTo = relativeTo,
-                    relativePoint = relativePoint,
-                    offsetX = offsetX or 0,
-                    offsetY = offsetY or 0,
-                    constraints = constraints,
-                })
-            end
+    for idx = 0, 1 do
+        local isValid, point, relativeTo, relativePoint, offsetX, offsetY, constraints = target:GetAnchor(idx)
+        if isValid then
+            table.insert(anchors, {
+                point = point,
+                relativeTo = relativeTo,
+                relativePoint = relativePoint,
+                offsetX = offsetX or 0,
+                offsetY = offsetY or 0,
+                constraints = constraints,
+            })
         end
     end
 
-    local origScale = target.GetScale and target:GetScale() or 1.0
-    local origParent = target.GetParent and target:GetParent() or nil
-    local origHidden = (target.IsHidden and target:IsHidden()) and true or false
     self._originals[elementId] = {
         anchors = anchors,
-        scale = origScale,
-        parent = origParent,
-        hidden = origHidden,
+        scale = target:GetScale(),
+        parent = target:GetParent(),
     }
 end
 
@@ -412,12 +377,12 @@ function KRT.KPIP:EnsureSeededPosition(elementId)
     local target = self:GetTargetControl(elementId)
     local dx, dy = spec.defaultX or 0, spec.defaultY or 0
 
-    if target and target.GetCenter and GuiRoot and GuiRoot.GetCenter then
+    if target then
         local cx, cy = target:GetCenter()
         local rcx, rcy = GuiRoot:GetCenter()
-        if cx and cy and rcx and rcy and (cx ~= 0 or cy ~= 0) then
-            dx = Round(cx - rcx)
-            dy = Round(cy - rcy)
+        if cx ~= 0 or cy ~= 0 then
+            dx = zo_round(cx - rcx)
+            dy = zo_round(cy - rcy)
         end
     end
 
@@ -440,7 +405,7 @@ function KRT.KPIP:ApplyElementLayout(elementId)
 
     self:CaptureOriginalLayout(elementId, target)
 
-    if spec and spec.detachParent and target.SetParent and target.GetParent then
+    if spec and spec.detachParent then
         local detachedParent = spec.detachParent()
         if detachedParent and target:GetParent() ~= detachedParent then
             target:SetParent(detachedParent)
@@ -448,20 +413,11 @@ function KRT.KPIP:ApplyElementLayout(elementId)
     end
 
     local elemSV = self:GetElementSV(elementId)
-    local scale = ClampScale(elemSV and elemSV.scale)
-    if target.SetScale then
-        target:SetScale(scale)
-    end
+    target:SetScale(ClampScale(elemSV and elemSV.scale))
 
     if elemSV and elemSV.offsetX ~= nil and elemSV.offsetY ~= nil then
-        local centerPoint = CENTER or 128
-        local root = GuiRoot
-        if target.ClearAnchors then
-            target:ClearAnchors()
-        end
-        if target.SetAnchor then
-            target:SetAnchor(centerPoint, root, centerPoint, elemSV.offsetX, elemSV.offsetY)
-        end
+        target:ClearAnchors()
+        target:SetAnchor(CENTER, GuiRoot, CENTER, elemSV.offsetX, elemSV.offsetY)
     end
 
     local overlay = self.overlays[elementId]
@@ -471,25 +427,23 @@ function KRT.KPIP:ApplyElementLayout(elementId)
 end
 
 local function RestoreParentAnchorsScale(orig, target)
-    if orig.parent and target.SetParent and target.GetParent and target:GetParent() ~= orig.parent then
+    if orig.parent and target:GetParent() ~= orig.parent then
         target:SetParent(orig.parent)
     end
 
-    if target.ClearAnchors and #orig.anchors > 0 then
+    if #orig.anchors > 0 then
         target:ClearAnchors()
-        if target.SetAnchor then
-            for i = 1, #orig.anchors do
-                local a = orig.anchors[i]
-                if a.constraints ~= nil then
-                    target:SetAnchor(a.point, a.relativeTo, a.relativePoint, a.offsetX, a.offsetY, a.constraints)
-                else
-                    target:SetAnchor(a.point, a.relativeTo, a.relativePoint, a.offsetX, a.offsetY)
-                end
+        for i = 1, #orig.anchors do
+            local a = orig.anchors[i]
+            if a.constraints ~= nil then
+                target:SetAnchor(a.point, a.relativeTo, a.relativePoint, a.offsetX, a.offsetY, a.constraints)
+            else
+                target:SetAnchor(a.point, a.relativeTo, a.relativePoint, a.offsetX, a.offsetY)
             end
         end
     end
 
-    if target.SetScale and orig.scale ~= nil then
+    if orig.scale ~= nil then
         target:SetScale(orig.scale)
     end
 end
@@ -518,31 +472,26 @@ function KRT.KPIP:ApplyElementVisibility(elementId)
     elementId = elementId or "prompt"
     if not self:IsElementHidden(elementId) then return end
 
-    local target = self:GetTargetControl(elementId)
-    if not target then return end
-
-    self:CaptureOriginalLayout(elementId, target)
-
-    if target.SetHidden then
-        target:SetHidden(true)
+    local spec = self:GetElementSpec(elementId)
+    local frag = spec and spec.getFragment and spec.getFragment() or nil
+    if frag then
+        frag:SetHiddenForReason(HIDE_REASON, true)
     end
 end
 
 function KRT.KPIP:RestoreElementVisibility(elementId)
     elementId = elementId or "prompt"
-    local orig = self._originals[elementId]
-    if not orig then return end
-
     local spec = self:GetElementSpec(elementId)
-    local target = self:GetTargetControl(elementId)
-    if not target then return end
-
-    if target.SetHidden and orig.hidden ~= nil then
-        target:SetHidden(orig.hidden)
+    local frag = spec and spec.getFragment and spec.getFragment() or nil
+    if frag then
+        frag:SetHiddenForReason(HIDE_REASON, false)
     end
 
     if spec and spec.onRestore then
-        spec.onRestore(target)
+        local target = self:GetTargetControl(elementId)
+        if target then
+            spec.onRestore(target)
+        end
     end
 
     if self:IsElementActive(elementId) then
@@ -565,19 +514,22 @@ end
 
 function KRT.KPIP:RestoreAllLayouts()
     for i = 1, #ELEMENT_SPECS do
-        local id = ELEMENT_SPECS[i].id
+        local spec = ELEMENT_SPECS[i]
+        local id = spec.id
         local orig = self._originals[id]
         if orig then
-            local spec = self:GetElementSpec(id)
             local target = self:GetTargetControl(id)
             if target then
                 RestoreParentAnchorsScale(orig, target)
-                if spec and spec.supportsHide and orig.hidden ~= nil and target.SetHidden then
-                    target:SetHidden(orig.hidden)
-                end
-                if spec and spec.onRestore then
+                if spec.onRestore then
                     spec.onRestore(target)
                 end
+            end
+        end
+        if spec.supportsHide and spec.getFragment then
+            local frag = spec.getFragment()
+            if frag then
+                frag:SetHiddenForReason(HIDE_REASON, false)
             end
         end
     end
@@ -593,7 +545,7 @@ function KRT.KPIP:RestoreOriginalLayout()
 end
 
 -- =========================================================
--- Preview / Drag Overlays
+-- Preview / Drag Overlays (Lazy)
 -- =========================================================
 
 function KRT.KPIP:EnsureOverlay(elementId)
@@ -685,14 +637,15 @@ function KRT.KPIP:SetElementEnabled(elementId, enabled)
     end
 
     if elemSV and elemSV.enabled then
-        local overlay = self:EnsureOverlay(elementId)
         self:EnsureSeededPosition(elementId)
-        if overlay then
+        if elemSV.enableReposition then
+            local overlay = self:EnsureOverlay(elementId)
             overlay:ApplyAnchor()
             overlay:SetEnabled(true)
-            if not overlay:IsRepositioning() then
-                overlay:Hide(true)
-            end
+        elseif self.overlays[elementId] then
+            self.overlays[elementId]:ApplyAnchor()
+            self.overlays[elementId]:SetEnabled(true)
+            self.overlays[elementId]:Hide(true)
         end
         self:ApplyElementLayout(elementId)
     else
@@ -725,51 +678,42 @@ function KRT.KPIP:SetAllActiveRepositioning(reposition)
         local id = ELEMENT_SPECS[i].id
         local elemSV = self:GetElementSV(id)
         if elemSV and elemSV.enabled then
-            local overlay = self:EnsureOverlay(id)
-            if overlay then
-                overlay:SetRepositioning(flag)
+            if flag then
+                local overlay = self:EnsureOverlay(id)
+                overlay:SetEnabled(true)
+                overlay:SetRepositioning(true)
+            elseif self.overlays[id] then
+                self.overlays[id]:SetRepositioning(false)
+            elseif elemSV.enableReposition then
+                elemSV.enableReposition = false
             end
         end
     end
 end
 
 -- =========================================================
--- Base-Game Control & Manager Hooks
+-- Base-Game Class & Control Hooks
 -- =========================================================
 
 local function InstallShowHook(hookedMap, control, callback)
     if not IsValidControl(control) or hookedMap[control] then return end
     hookedMap[control] = true
-
-    if type(ZO_PostHookHandler) == "function" then
-        ZO_PostHookHandler(control, "OnShow", callback)
-    else
-        local existing = control:GetHandler("OnShow")
-        control:SetHandler("OnShow", function(...)
-            if type(existing) == "function" then
-                existing(...)
-            end
-            callback(...)
-        end)
-    end
+    ZO_PostHookHandler(control, "OnShow", callback)
 end
 
-local function InstallMethodHooks(hookedMethods, id, prefix, obj, methods, callback)
-    if type(ZO_PostHook) ~= "function" or not obj or not methods then return end
+local function InstallMethodHooks(hookedMethods, id, obj, methods, callback)
+    if not obj or not methods then return end
     for j = 1, #methods do
         local methodName = methods[j]
-        local hookKey = id .. "::" .. prefix .. "::" .. methodName
+        local hookKey = id .. "::" .. methodName
         if not hookedMethods[hookKey] and type(obj[methodName]) == "function" then
             hookedMethods[hookKey] = true
-            ZO_PostHook(obj, methodName, callback)
+            SecurePostHook(obj, methodName, callback)
         end
     end
 end
 
 function KRT.KPIP:InstallHooks()
-    if self._hooksInstalled then return end
-    self._hooksInstalled = true
-
     for i = 1, #ELEMENT_SPECS do
         local spec = ELEMENT_SPECS[i]
         local id = spec.id
@@ -796,18 +740,28 @@ function KRT.KPIP:InstallHooks()
         end
 
         if spec.hookObject and spec.hookMethods then
-            InstallMethodHooks(self._hookedMethods, id, "main", spec.hookObject(), spec.hookMethods, OnElementTrigger)
+            InstallMethodHooks(self._hookedMethods, id, spec.hookObject(), spec.hookMethods, OnElementTrigger)
         end
+    end
 
-        if spec.extraHooks then
-            for h = 1, #spec.extraHooks do
-                local extra = spec.extraHooks[h]
-                if extra and extra.object and extra.methods then
-                    InstallMethodHooks(self._hookedMethods, id, "extra" .. h, extra.object(), extra.methods, OnElementTrigger)
+    -- Hook ZO_HUDTracker_Manager once for both Quest Tracker and Golden Pursuits
+    InstallMethodHooks(
+        self._hookedMethods,
+        "hudTrackerManager",
+        ZO_HUDTracker_Manager,
+        { "RefreshLayout", "OnAnchorStateChanged" },
+        function()
+            if not self:IsActive() then return end
+            for _, id in ipairs({ "questTracker", "goldenPursuits" }) do
+                if self:IsElementActive(id) then
+                    self:ApplyElementLayout(id)
+                end
+                if self:IsElementHidden(id) then
+                    self:ApplyElementVisibility(id)
                 end
             end
         end
-    end
+    )
 end
 
 -- =========================================================
@@ -827,22 +781,21 @@ function KRT.KPIP:OnInitialize(sv)
 end
 
 function KRT.KPIP:OnActivate()
-    -- Install hooks lazily in case any base-game control appeared after load
-    self._hooksInstalled = false
     self:InstallHooks()
 
     for i = 1, #ELEMENT_SPECS do
         local id = ELEMENT_SPECS[i].id
         local elemSV = self:GetElementSV(id)
         if elemSV and elemSV.enabled then
-            local overlay = self:EnsureOverlay(id)
             self:EnsureSeededPosition(id)
-            if overlay then
+            if elemSV.enableReposition then
+                local overlay = self:EnsureOverlay(id)
                 overlay:ApplyAnchor()
                 overlay:SetEnabled(true)
-                if not overlay:IsRepositioning() then
-                    overlay:Hide(true)
-                end
+            elseif self.overlays[id] then
+                self.overlays[id]:ApplyAnchor()
+                self.overlays[id]:SetEnabled(true)
+                self.overlays[id]:Hide(true)
             end
             self:ApplyElementLayout(id)
         elseif self.overlays[id] then
@@ -877,10 +830,7 @@ function KRT.KPIP:OnActivate()
 end
 
 function KRT.KPIP:OnDeactivate()
-    if KRT.CancelDebounce then
-        KRT.CancelDebounce("KPIP_ApplyLayout")
-    end
-
+    KRT.CancelDebounce("KPIP_ApplyLayout")
     self:RestoreAllLayouts()
 
     for i = 1, #ELEMENT_SPECS do
@@ -931,7 +881,6 @@ function KRT.KPIP:GetLAMSubmenu()
     for i = 1, #ELEMENT_SPECS do
         local spec = ELEMENT_SPECS[i]
         local id = spec.id
-        local overlay = self:EnsureOverlay(id)
         local subControls = {
             {
                 type = "checkbox",
@@ -979,17 +928,21 @@ function KRT.KPIP:GetLAMSubmenu()
             return not (elemSV and elemSV.enabled)
         end
 
-        if overlay then
-            overlay:AppendPositionLAMControls(subControls, {
-                repositionName = "Enable Repositioning (Drag)",
-                repositionTooltip = "Shows a movable preview box for " .. spec.name .. " on screen.",
-                disabled = isElementDisabled,
-                onReset = function()
-                    self:EnsureSeededPosition(id)
-                    self:ApplyElementLayout(id)
-                end,
-            })
-        end
+        KRT.Overlay.AppendPositionLAMControls(subControls, {
+            getSV = function() return self:GetElementSV(id) end,
+            getOverlay = function()
+                local ov = self:EnsureOverlay(id)
+                ov:SetEnabled(self:IsElementActive(id))
+                return ov
+            end,
+            repositionName = "Enable Repositioning (Drag)",
+            repositionTooltip = "Shows a movable preview box for " .. spec.name .. " on screen.",
+            disabled = isElementDisabled,
+            onReset = function()
+                self:EnsureSeededPosition(id)
+                self:ApplyElementLayout(id)
+            end,
+        })
 
         subControls[#subControls + 1] = {
             type = "slider",

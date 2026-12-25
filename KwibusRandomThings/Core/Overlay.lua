@@ -1,12 +1,9 @@
 -- =========================================================
 -- KwibusRandomThings Core: Overlay / MovableFrame Module
 -- =========================================================
--- Deep reusable abstraction for movable ESO top-level frames,
--- scene-fragment management, LAM position controls, and
+-- Reusable abstraction for movable ESO top-level frames,
+-- scene-fragment management, lazy LAM position controls, and
 -- auto-sized text overlays.
---
--- Pure Lua 5.1 loadable: all ESO globals are accessed lazily
--- through the injectable UI adapter seam.
 -- =========================================================
 
 KwibusRandomThings = KwibusRandomThings or {}
@@ -14,137 +11,8 @@ local KRT = KwibusRandomThings
 KRT.Overlay = KRT.Overlay or {}
 
 -- =========================================================
--- Constants & Injectable UI Adapter Seam
--- =========================================================
-
-local DEFAULT_CONSTANTS = {
-    CENTER = CENTER or 128,
-    TOPLEFT = TOPLEFT or 3,
-    CT_LABEL = CT_LABEL or 3,
-    CT_BACKDROP = CT_BACKDROP or 1,
-    DT_HIGH = DT_HIGH or 3,
-    DL_OVERLAY = DL_OVERLAY or 3,
-    TEXT_ALIGN_LEFT = TEXT_ALIGN_LEFT or 0,
-    TEXT_ALIGN_CENTER = TEXT_ALIGN_CENTER or 1,
-    TEXT_ALIGN_RIGHT = TEXT_ALIGN_RIGHT or 2,
-    TEXT_WRAP_MODE_TRUNCATE = TEXT_WRAP_MODE_TRUNCATE or 0,
-    TEXT_WRAP_MODE_ELLIPSIS = TEXT_WRAP_MODE_ELLIPSIS or 1,
-    MOUSE_BUTTON_INDEX_LEFT = MOUSE_BUTTON_INDEX_LEFT or 1,
-}
-
-local DEFAULT_UI_ADAPTER = {
-    createTopLevelWindow = function(name)
-        return WINDOW_MANAGER and WINDOW_MANAGER:CreateTopLevelWindow(name)
-    end,
-    getControlByName = function(name)
-        if not name then return nil end
-        local existing = _G[name]
-        if existing then return existing end
-        return WINDOW_MANAGER and WINDOW_MANAGER:GetControlByName(name)
-    end,
-    createControl = function(name, parent, controlType)
-        return WINDOW_MANAGER and WINDOW_MANAGER:CreateControl(name, parent, controlType)
-    end,
-    getRoot = function()
-        return GuiRoot
-    end,
-    getRootDimensions = function()
-        if GuiRoot then
-            if GuiRoot.GetWidth and GuiRoot.GetHeight then
-                return GuiRoot:GetWidth(), GuiRoot:GetHeight()
-            elseif GuiRoot.GetDimensions then
-                return GuiRoot:GetDimensions()
-            end
-        end
-        return 0, 0
-    end,
-    getRootCenter = function()
-        if GuiRoot and GuiRoot.GetCenter then
-            return GuiRoot:GetCenter()
-        end
-        local w, h = 0, 0
-        if GuiRoot then
-            if GuiRoot.GetWidth and GuiRoot.GetHeight then
-                w, h = GuiRoot:GetWidth(), GuiRoot:GetHeight()
-            elseif GuiRoot.GetDimensions then
-                w, h = GuiRoot:GetDimensions()
-            end
-        end
-        return w * 0.5, h * 0.5
-    end,
-    createHUDFadeFragment = function(ctrl)
-        return ZO_HUDFadeSceneFragment and ZO_HUDFadeSceneFragment:New(ctrl)
-    end,
-    createSimpleFragment = function(ctrl)
-        return ZO_SimpleSceneFragment and ZO_SimpleSceneFragment:New(ctrl)
-    end,
-    getScene = function(name)
-        if name == "hud" then
-            return HUD_SCENE or (SCENE_MANAGER and SCENE_MANAGER:GetScene("hud"))
-        elseif name == "hudui" then
-            return HUD_UI_SCENE or (SCENE_MANAGER and SCENE_MANAGER:GetScene("hudui"))
-        end
-        return SCENE_MANAGER and SCENE_MANAGER:GetScene(name)
-    end,
-    isSceneShowing = function(name)
-        return SCENE_MANAGER and SCENE_MANAGER:IsShowing(name)
-    end,
-    constants = DEFAULT_CONSTANTS,
-}
-
-local function BuildUIAdapter(overrides)
-    local adapter = {}
-    for k, v in pairs(DEFAULT_UI_ADAPTER) do
-        if k ~= "constants" then
-            adapter[k] = v
-        end
-    end
-
-    local constants = {}
-    for k, v in pairs(DEFAULT_CONSTANTS) do
-        constants[k] = v
-    end
-
-    if type(overrides) == "table" then
-        for k, v in pairs(overrides) do
-            if k == "constants" and type(v) == "table" then
-                for ck, cv in pairs(v) do
-                    constants[ck] = cv
-                end
-            else
-                adapter[k] = v
-            end
-        end
-    end
-
-    adapter.constants = constants
-    return adapter
-end
-
-local _uiAdapter = BuildUIAdapter(nil)
-
-function KRT.Overlay.SetUIAdapter(adapter)
-    _uiAdapter = BuildUIAdapter(adapter)
-    return _uiAdapter
-end
-
-function KRT.Overlay.GetUIAdapter()
-    return _uiAdapter
-end
-
--- =========================================================
 -- Internal Helpers
 -- =========================================================
-
-local function Round(v)
-    return math.floor((tonumber(v) or 0) + 0.5)
-end
-
-local function Clamp(v, lo, hi)
-    if v < lo then return lo end
-    if v > hi then return hi end
-    return v
-end
 
 local function UnpackColor(c, defR, defG, defB, defA)
     defR = defR or 1
@@ -161,29 +29,30 @@ local function UnpackColor(c, defR, defG, defB, defA)
     return r, g, b, a
 end
 
+local function GetSceneByName(name)
+    if name == "hud" then
+        return HUD_SCENE
+    elseif name == "hudui" then
+        return HUD_UI_SCENE
+    end
+    return SCENE_MANAGER:GetScene(name)
+end
+
 local function AddFragmentIdempotent(scene, fragment)
     if not (scene and fragment) then return end
-    if scene.HasFragment then
-        if not scene:HasFragment(fragment) then
-            scene:AddFragment(fragment)
-        end
-    elseif scene.AddFragment then
+    if not scene:HasFragment(fragment) then
         scene:AddFragment(fragment)
     end
 end
 
 local function RemoveFragmentIdempotent(scene, fragment)
     if not (scene and fragment) then return end
-    if scene.HasFragment then
-        if scene:HasFragment(fragment) then
-            scene:RemoveFragment(fragment)
-        end
-    elseif scene.RemoveFragment then
+    if scene:HasFragment(fragment) then
         scene:RemoveFragment(fragment)
     end
 end
 
-local function ResolveWrapMode(wrapMode, C)
+local function ResolveWrapMode(wrapMode)
     if wrapMode == nil then return nil end
     if type(wrapMode) == "number" then
         return wrapMode
@@ -191,811 +60,751 @@ local function ResolveWrapMode(wrapMode, C)
     if type(wrapMode) == "string" then
         local lower = string.lower(wrapMode)
         if lower == "ellipsis" then
-            return C.TEXT_WRAP_MODE_ELLIPSIS
+            return TEXT_WRAP_MODE_ELLIPSIS
         elseif lower == "truncate" then
-            return C.TEXT_WRAP_MODE_TRUNCATE
+            return TEXT_WRAP_MODE_TRUNCATE
         end
     end
     return nil
 end
 
-local function ResolveAlignment(side, C)
+local function ResolveAlignment(side)
     if type(side) == "number" then
         return side
     end
     local lower = type(side) == "string" and string.lower(side) or "center"
     if lower == "left" then
-        return C.TEXT_ALIGN_LEFT
+        return TEXT_ALIGN_LEFT
     elseif lower == "right" then
-        return C.TEXT_ALIGN_RIGHT
+        return TEXT_ALIGN_RIGHT
     end
-    return C.TEXT_ALIGN_CENTER
+    return TEXT_ALIGN_CENTER
 end
 
 -- =========================================================
--- MovableFrame
+-- Lazy LAM Position Controls Helper
 -- =========================================================
 
-function KRT.CreateMovableFrame(spec)
-    spec = spec or {}
+-- Builds reposition checkbox + horizontal/vertical reset buttons without
+-- instantiating the underlying TopLevelWindow until the user interacts.
+function KRT.Overlay.AppendPositionLAMControls(controls, opts)
+    controls = controls or {}
+    opts = opts or {}
 
-    local function UI()
-        return KRT.Overlay.GetUIAdapter()
-    end
-
-    local ui = UI()
-    local C = ui.constants or DEFAULT_CONSTANTS
-
-    local rawKeys = spec.svKeys or {}
-    local svKeys = {
-        x = (rawKeys.x == nil) and "offsetX" or rawKeys.x,
-        y = (rawKeys.y == nil) and "offsetY" or rawKeys.y,
-        reposition = (rawKeys.reposition == nil) and "enableReposition" or rawKeys.reposition,
-        scale = rawKeys.scale, -- nil by default
-    }
-
-    local anchorMode = spec.anchorMode or "CENTER"
-    local defaultX = spec.defaultX
-    local defaultY = spec.defaultY
-    if anchorMode == "CENTER" then
-        if defaultX == nil then defaultX = 0 end
-        if defaultY == nil then defaultY = 0 end
-    end
-
-    local alwaysMovable = (spec.alwaysMovable == true)
-    local dragTarget = spec.dragTarget or "tlw"
-    local clampedToScreen = (spec.clampedToScreen ~= false)
-
-    local fragCfg = spec.sceneFragment
-    local fragType = fragCfg and (fragCfg.type or "hudFade") or nil
-    local fragScenes = fragCfg and (fragCfg.scenes or { "hud", "hudui" }) or nil
-    local fragMenuScenes = fragCfg and fragCfg.menuScenes or nil
-
-    local detachFragmentOnReposition
-    if spec.detachFragmentOnReposition ~= nil then
-        detachFragmentOnReposition = (spec.detachFragmentOnReposition == true)
-    else
-        detachFragmentOnReposition = (fragType == "hudFade")
-    end
+    local rawKeys = opts.svKeys or {}
+    local repositionKey = (rawKeys.reposition == nil) and "enableReposition" or rawKeys.reposition
+    local alwaysMovable = (opts.alwaysMovable == true)
+    local includeReposition = (opts.includeReposition ~= false)
 
     local function GetSV()
-        if type(spec.getSV) == "function" then
-            return spec.getSV()
+        if type(opts.getSV) == "function" then
+            return opts.getSV()
         end
         return nil
     end
 
-    -- Reuse existing TLW if present (e.g. XML-defined controls), else create
-    local reused = false
-    local control = ui.getControlByName and ui.getControlByName(spec.name) or nil
-    if control then
-        reused = true
-    elseif ui.createTopLevelWindow then
-        control = ui.createTopLevelWindow(spec.name)
+    local function GetOverlay()
+        if type(opts.getOverlay) == "function" then
+            return opts.getOverlay()
+        end
+        return opts.overlay
     end
 
-    if control then
-        if spec.width ~= nil or spec.height ~= nil then
-            if control.SetDimensions then
-                control:SetDimensions(spec.width or 120, spec.height or 40)
-            end
-        elseif not reused and control.SetDimensions then
-            control:SetDimensions(120, 40)
+    local function BaseDisabled()
+        if type(opts.disabled) == "function" then
+            return opts.disabled() == true
+        elseif type(opts.disabled) == "boolean" then
+            return opts.disabled
         end
-
-        if control.SetClampedToScreen then
-            control:SetClampedToScreen(clampedToScreen)
+        local sv = GetSV()
+        if sv and sv.enabled ~= nil then
+            return not sv.enabled
         end
-        if spec.drawTier ~= nil and control.SetDrawTier then
-            control:SetDrawTier(spec.drawTier)
-        end
-        if spec.drawLayer ~= nil and control.SetDrawLayer then
-            control:SetDrawLayer(spec.drawLayer)
-        end
-        if spec.drawLevel ~= nil and control.SetDrawLevel then
-            control:SetDrawLevel(spec.drawLevel)
-        end
-        if control.SetHidden then
-            control:SetHidden(true)
-        end
+        return false
     end
 
-    -- Optional drag backdrop
-    local dragBG = nil
-    if spec.dragBackdrop and control then
-        local bgCfg = (type(spec.dragBackdrop) == "table") and spec.dragBackdrop or {}
-        local bgName = bgCfg.name or (spec.name and (spec.name .. "_DragBG") or nil)
-        local bgReused = false
-        if bgName and ui.getControlByName then
-            dragBG = ui.getControlByName(bgName)
-            if dragBG then bgReused = true end
-        end
-        if not dragBG and ui.createControl then
-            dragBG = ui.createControl(bgName, control, C.CT_BACKDROP)
-        end
-        if dragBG then
-            if not bgReused then
-                if dragBG.SetAnchorFill then
-                    dragBG:SetAnchorFill(control)
-                elseif dragBG.SetAnchor then
-                    dragBG:SetAnchor(C.TOPLEFT, control, C.TOPLEFT, 0, 0)
-                end
-            end
-            if dragBG.SetMouseEnabled then
-                dragBG:SetMouseEnabled(false)
-            end
-            if (bgCfg.centerColor ~= nil or not bgReused) and dragBG.SetCenterColor then
-                dragBG:SetCenterColor(UnpackColor(bgCfg.centerColor, 0, 0, 0, 0.4))
-            end
-            if (bgCfg.edgeColor ~= nil or not bgReused) and dragBG.SetEdgeColor then
-                dragBG:SetEdgeColor(UnpackColor(bgCfg.edgeColor, 1, 1, 1, 0.7))
-            end
-            if (bgCfg.edgeSize ~= nil or not bgReused) and dragBG.SetEdgeTexture then
-                dragBG:SetEdgeTexture("", 1, 1, bgCfg.edgeSize or 1)
-            end
-            if dragBG.SetHidden then
-                dragBG:SetHidden(true)
-            end
-        end
-    end
-
-    local initSV = GetSV()
-    local initialEnabled
-    if spec.enabled ~= nil then
-        initialEnabled = (spec.enabled == true)
-    elseif initSV and initSV.enabled ~= nil then
-        initialEnabled = (initSV.enabled == true)
+    local repositionDisabled
+    if opts.repositionDisabled ~= nil then
+        repositionDisabled = opts.repositionDisabled
+    elseif opts.disabled ~= nil then
+        repositionDisabled = opts.disabled
     else
-        initialEnabled = true
+        repositionDisabled = BaseDisabled
     end
 
-    local frame = {
-        name = spec.name,
-        control = control,
-        dragBG = dragBG,
-        fragment = nil,
-        svKeys = svKeys,
-        anchorMode = anchorMode,
-        _enabled = initialEnabled,
-        _repositioning = false,
-        _dragControl = spec.dragControl,
-        _hiddenReasons = {},
-        _lastFragmentShow = true,
-        _lastFragmentIncludeMenus = false,
-        _hasSyncedFragments = false,
-    }
-
-    local savedDuringStop = false
-
-    local function EnsureFragment()
-        if frame.fragment ~= nil then
-            return frame.fragment
-        end
-        if not (fragCfg and frame.control) then
-            return nil
-        end
-        local adapter = UI()
-        local frag = nil
-        if fragType == "simple" then
-            if adapter.createSimpleFragment then
-                frag = adapter.createSimpleFragment(frame.control)
-            end
-        else
-            if adapter.createHUDFadeFragment then
-                frag = adapter.createHUDFadeFragment(frame.control)
-            end
-        end
-        if frag then
-            frame.fragment = frag
-            if type(fragCfg.onStateChange) == "function" and frag.RegisterCallback then
-                frag:RegisterCallback("StateChange", fragCfg.onStateChange)
-            end
-        end
-        return frame.fragment
+    local requireRepositionForReset
+    if opts.requireRepositionForReset ~= nil then
+        requireRepositionForReset = (opts.requireRepositionForReset == true)
+    else
+        requireRepositionForReset = (includeReposition and not alwaysMovable)
     end
 
-    local function RemoveFragmentFromAllScenes()
-        if not (fragCfg and frame.fragment) then return end
-        local adapter = UI()
-        if not adapter.getScene then return end
-
-        if fragScenes then
-            for i = 1, #fragScenes do
-                local scene = adapter.getScene(fragScenes[i])
-                RemoveFragmentIdempotent(scene, frame.fragment)
-            end
-        end
-        if fragMenuScenes then
-            for i = 1, #fragMenuScenes do
-                local scene = adapter.getScene(fragMenuScenes[i])
-                RemoveFragmentIdempotent(scene, frame.fragment)
-            end
-        end
-    end
-
-    local function SavePosition()
-        local ctrl = frame.control
-        if not ctrl then return end
-        local sv = GetSV()
-        if sv then
-            if anchorMode == "CENTER" then
-                local cx, cy = ctrl:GetCenter()
-                local rootCX, rootCY = UI().getRootCenter()
-                if cx ~= nil and cy ~= nil and rootCX ~= nil and rootCY ~= nil then
-                    if svKeys.x then sv[svKeys.x] = Round(cx - rootCX) end
-                    if svKeys.y then sv[svKeys.y] = Round(cy - rootCY) end
+    local resetDisabled
+    if opts.resetDisabled ~= nil then
+        resetDisabled = opts.resetDisabled
+    else
+        resetDisabled = function()
+            if BaseDisabled() then return true end
+            if requireRepositionForReset then
+                local sv = GetSV()
+                if sv and repositionKey then
+                    return not sv[repositionKey]
                 end
-                frame:ApplyAnchor()
-            else
-                local left = ctrl.GetLeft and ctrl:GetLeft() or nil
-                local top = ctrl.GetTop and ctrl:GetTop() or nil
-                if svKeys.x and left ~= nil then sv[svKeys.x] = left end
-                if svKeys.y and top ~= nil then sv[svKeys.y] = top end
-            end
-        end
-        if type(spec.onDragStop) == "function" then
-            spec.onDragStop(frame)
-        end
-    end
-
-    local function OnMoveStop()
-        savedDuringStop = true
-        SavePosition()
-    end
-
-    local function OnChildMouseDown(_, button)
-        local leftBtn = (UI().constants or DEFAULT_CONSTANTS).MOUSE_BUTTON_INDEX_LEFT
-        if button ~= nil and button ~= leftBtn then return end
-        if frame.control and frame.control.StartMoving then
-            frame.control:StartMoving()
-        end
-    end
-
-    local function OnChildMouseUp(_, button)
-        local leftBtn = (UI().constants or DEFAULT_CONSTANTS).MOUSE_BUTTON_INDEX_LEFT
-        if button ~= nil and button ~= leftBtn then return end
-        savedDuringStop = false
-        if frame.control and frame.control.StopMovingOrResizing then
-            frame.control:StopMovingOrResizing()
-        end
-        if not savedDuringStop then
-            SavePosition()
-        end
-    end
-
-    local function DisableDraggingInternal()
-        local ctrl = frame.control
-        if ctrl then
-            if ctrl.SetMovable then ctrl:SetMovable(false) end
-            if ctrl.SetMouseEnabled then ctrl:SetMouseEnabled(false) end
-            if not alwaysMovable and ctrl.SetHandler then
-                ctrl:SetHandler("OnMoveStop", nil)
-            end
-        end
-        local dc = frame._dragControl
-        if dc then
-            if dc.SetMouseEnabled then dc:SetMouseEnabled(false) end
-            if not alwaysMovable and dc.SetHandler then
-                dc:SetHandler("OnMouseDown", nil)
-                dc:SetHandler("OnMouseUp", nil)
-            end
-        end
-    end
-
-    function frame:GetControl()
-        return self.control
-    end
-
-    function frame:GetFragment()
-        return EnsureFragment()
-    end
-
-    function frame:IsEnabled()
-        return self._enabled == true
-    end
-
-    function frame:IsRepositioning()
-        return self._repositioning == true
-    end
-
-    function frame:IsHidden()
-        if not (self.control and self.control.IsHidden) then
-            return true
-        end
-        return self.control:IsHidden() == true
-    end
-
-    function frame:SetHidden(hidden)
-        if not self.control or not self.control.SetHidden then return end
-        if not self._enabled then
-            self.control:SetHidden(true)
-            return
-        end
-        self.control:SetHidden(hidden == true)
-    end
-
-    function frame:SetHiddenForReason(reason, hidden)
-        if reason == nil then return end
-        local isHidden = (hidden == true)
-        self._hiddenReasons[reason] = isHidden or nil
-
-        local frag = EnsureFragment()
-        if frag and frag.SetHiddenForReason then
-            frag:SetHiddenForReason(reason, isHidden)
-        else
-            local anyReason = (next(self._hiddenReasons) ~= nil)
-            self:SetHidden(anyReason)
-        end
-    end
-
-    function frame:SetDimensions(w, h)
-        if self.control and self.control.SetDimensions then
-            self.control:SetDimensions(w, h)
-        end
-    end
-
-    function frame:SetScale(scale)
-        if self.control and self.control.SetScale and type(scale) == "number" then
-            self.control:SetScale(scale)
-        end
-    end
-
-    function frame:ApplyAnchor()
-        local ctrl = self.control
-        if not ctrl then return end
-
-        local adapter = UI()
-        local consts = adapter.constants or DEFAULT_CONSTANTS
-        local sv = GetSV()
-
-        if svKeys.scale and sv and type(sv[svKeys.scale]) == "number" and ctrl.SetScale then
-            ctrl:SetScale(sv[svKeys.scale])
-        end
-
-        if ctrl.ClearAnchors then
-            ctrl:ClearAnchors()
-        end
-
-        local root = adapter.getRoot and adapter.getRoot() or nil
-        if not ctrl.SetAnchor then return end
-
-        if anchorMode == "CENTER" then
-            local ox = (sv and svKeys.x and sv[svKeys.x] ~= nil) and sv[svKeys.x] or defaultX
-            local oy = (sv and svKeys.y and sv[svKeys.y] ~= nil) and sv[svKeys.y] or defaultY
-            ctrl:SetAnchor(consts.CENTER, root, consts.CENTER, ox or 0, oy or 0)
-        else
-            local sx = (sv and svKeys.x and sv[svKeys.x] ~= nil) and sv[svKeys.x] or defaultX
-            local sy = (sv and svKeys.y and sv[svKeys.y] ~= nil) and sv[svKeys.y] or defaultY
-            if sx ~= nil and sy ~= nil then
-                ctrl:SetAnchor(consts.TOPLEFT, root, consts.TOPLEFT, sx, sy)
-            else
-                ctrl:SetAnchor(consts.CENTER, root, consts.CENTER, 0, 0)
-            end
-        end
-    end
-
-    function frame:ResetHorizontal()
-        local sv = GetSV()
-        if not sv then return end
-
-        if anchorMode == "CENTER" then
-            if svKeys.x then sv[svKeys.x] = defaultX or 0 end
-        else
-            local adapter = UI()
-            local rootW, rootH = adapter.getRootDimensions()
-            local ctrl = self.control
-            local w = (ctrl and ctrl.GetWidth and ctrl:GetWidth()) or spec.width or 120
-            local h = (ctrl and ctrl.GetHeight and ctrl:GetHeight()) or spec.height or 40
-            local scale = (svKeys.scale and type(sv[svKeys.scale]) == "number") and sv[svKeys.scale] or 1.0
-
-            if svKeys.x then
-                sv[svKeys.x] = (rootW - w * scale) / 2
-            end
-            if svKeys.y and sv[svKeys.y] == nil then
-                local currentTop = ctrl and ctrl.GetTop and ctrl:GetTop() or nil
-                if currentTop ~= nil then
-                    sv[svKeys.y] = currentTop
-                elseif defaultY ~= nil then
-                    sv[svKeys.y] = defaultY
-                else
-                    sv[svKeys.y] = (rootH - h * scale) / 2
-                end
-            end
-        end
-
-        self:ApplyAnchor()
-    end
-
-    function frame:ResetVertical()
-        local sv = GetSV()
-        if not sv then return end
-
-        if anchorMode == "CENTER" then
-            if svKeys.y then sv[svKeys.y] = defaultY or 0 end
-        else
-            local adapter = UI()
-            local rootW, rootH = adapter.getRootDimensions()
-            local ctrl = self.control
-            local w = (ctrl and ctrl.GetWidth and ctrl:GetWidth()) or spec.width or 120
-            local h = (ctrl and ctrl.GetHeight and ctrl:GetHeight()) or spec.height or 40
-            local scale = (svKeys.scale and type(sv[svKeys.scale]) == "number") and sv[svKeys.scale] or 1.0
-
-            if svKeys.y then
-                sv[svKeys.y] = (rootH - h * scale) / 2
-            end
-            if svKeys.x and sv[svKeys.x] == nil then
-                local currentLeft = ctrl and ctrl.GetLeft and ctrl:GetLeft() or nil
-                if currentLeft ~= nil then
-                    sv[svKeys.x] = currentLeft
-                elseif defaultX ~= nil then
-                    sv[svKeys.x] = defaultX
-                else
-                    sv[svKeys.x] = (rootW - w * scale) / 2
-                end
-            end
-        end
-
-        self:ApplyAnchor()
-    end
-
-    function frame:SyncSceneFragments(opts)
-        if not fragCfg then return end
-
-        if type(opts) == "table" then
-            if opts.show ~= nil then
-                self._lastFragmentShow = (opts.show == true)
-            end
-            if opts.includeMenus ~= nil then
-                self._lastFragmentIncludeMenus = (opts.includeMenus == true)
-            end
-        end
-        self._hasSyncedFragments = true
-
-        local show = self._lastFragmentShow
-        local includeMenus = self._lastFragmentIncludeMenus
-
-        if not self._enabled or show == false then
-            RemoveFragmentFromAllScenes()
-            if self.control and self.control.SetHidden then
-                self.control:SetHidden(true)
-            end
-            return
-        end
-
-        -- While repositioning with detached fragment, keep detached and visible
-        if self._repositioning and detachFragmentOnReposition then
-            RemoveFragmentFromAllScenes()
-            if self.control and self.control.SetHidden then
-                self.control:SetHidden(false)
-            end
-            return
-        end
-
-        local frag = EnsureFragment()
-        if not frag then return end
-
-        local adapter = UI()
-        local attachedScenes = {}
-
-        if fragScenes and adapter.getScene then
-            for i = 1, #fragScenes do
-                local sName = fragScenes[i]
-                local scene = adapter.getScene(sName)
-                AddFragmentIdempotent(scene, frag)
-                attachedScenes[#attachedScenes + 1] = sName
-            end
-        end
-
-        if fragMenuScenes and adapter.getScene then
-            for i = 1, #fragMenuScenes do
-                local sName = fragMenuScenes[i]
-                local scene = adapter.getScene(sName)
-                if includeMenus then
-                    AddFragmentIdempotent(scene, frag)
-                    attachedScenes[#attachedScenes + 1] = sName
-                else
-                    RemoveFragmentIdempotent(scene, frag)
-                end
-            end
-        end
-
-        if type(adapter.isSceneShowing) == "function" and self.control and self.control.SetHidden then
-            local anyShowing = false
-            for i = 1, #attachedScenes do
-                if adapter.isSceneShowing(attachedScenes[i]) then
-                    anyShowing = true
-                    break
-                end
-            end
-            if not anyShowing then
-                self.control:SetHidden(true)
-            elseif next(self._hiddenReasons) == nil then
-                self.control:SetHidden(false)
-            end
-        end
-    end
-
-    function frame:SetEnabled(enabled)
-        self._enabled = (enabled == true)
-
-        if not self._enabled then
-            self._repositioning = false
-            DisableDraggingInternal()
-            if self.dragBG and self.dragBG.SetHidden then
-                self.dragBG:SetHidden(true)
-            end
-            RemoveFragmentFromAllScenes()
-            if self.control and self.control.SetHidden then
-                self.control:SetHidden(true)
-            end
-            return
-        end
-
-        if alwaysMovable and self.control then
-            if self.control.SetMovable then self.control:SetMovable(true) end
-            if self.control.SetMouseEnabled then self.control:SetMouseEnabled(true) end
-            if self.control.SetHandler then self.control:SetHandler("OnMoveStop", OnMoveStop) end
-        end
-    end
-
-    function frame:SetRepositioning(enabled, dragControl)
-        if dragControl ~= nil then
-            self._dragControl = dragControl
-        end
-
-        local want = (enabled == true)
-
-        -- Enabled-gated: disabled modules can NEVER enter reposition mode or ghost-appear
-        if not self._enabled then
-            self._repositioning = false
-            DisableDraggingInternal()
-            if self.dragBG and self.dragBG.SetHidden then
-                self.dragBG:SetHidden(true)
-            end
-            if self.control and self.control.SetHidden then
-                self.control:SetHidden(true)
-            end
-            return
-        end
-
-        self._repositioning = want
-
-        local ctrl = self.control
-        local dc = self._dragControl
-
-        if dragTarget == "child" and dc then
-            if want then
-                if ctrl then
-                    if ctrl.SetMovable then ctrl:SetMovable(true) end
-                    if ctrl.SetMouseEnabled then ctrl:SetMouseEnabled(true) end
-                    if ctrl.SetHandler then ctrl:SetHandler("OnMoveStop", OnMoveStop) end
-                end
-                if dc.SetMouseEnabled then dc:SetMouseEnabled(true) end
-                if dc.SetHandler then
-                    dc:SetHandler("OnMouseDown", OnChildMouseDown)
-                    dc:SetHandler("OnMouseUp", OnChildMouseUp)
-                end
-            else
-                if ctrl and not alwaysMovable then
-                    if ctrl.SetMovable then ctrl:SetMovable(false) end
-                    if ctrl.SetMouseEnabled then ctrl:SetMouseEnabled(false) end
-                    if ctrl.SetHandler then ctrl:SetHandler("OnMoveStop", nil) end
-                end
-                if dc.SetMouseEnabled then dc:SetMouseEnabled(false) end
-                if dc.SetHandler then
-                    dc:SetHandler("OnMouseDown", nil)
-                    dc:SetHandler("OnMouseUp", nil)
-                end
-            end
-        else
-            if ctrl then
-                if want then
-                    if ctrl.SetMovable then ctrl:SetMovable(true) end
-                    if ctrl.SetMouseEnabled then ctrl:SetMouseEnabled(true) end
-                    if ctrl.SetHandler then ctrl:SetHandler("OnMoveStop", OnMoveStop) end
-                elseif not alwaysMovable then
-                    if ctrl.SetMovable then ctrl:SetMovable(false) end
-                    if ctrl.SetMouseEnabled then ctrl:SetMouseEnabled(false) end
-                    if ctrl.SetHandler then ctrl:SetHandler("OnMoveStop", nil) end
-                end
-            end
-        end
-
-        if self.dragBG and self.dragBG.SetHidden then
-            self.dragBG:SetHidden(not want)
-        end
-
-        if fragCfg and detachFragmentOnReposition then
-            if want then
-                RemoveFragmentFromAllScenes()
-            else
-                self:SyncSceneFragments()
-            end
-        end
-
-        if want and ctrl and ctrl.SetHidden then
-            ctrl:SetHidden(false)
-        end
-
-        if type(spec.onRepositionChanged) == "function" then
-            spec.onRepositionChanged(want)
-        end
-    end
-
-    function frame:AppendPositionLAMControls(controls, opts)
-        controls = controls or {}
-        opts = opts or {}
-
-        local includeReposition = (opts.includeReposition ~= false)
-
-        local function BaseDisabled()
-            if type(opts.disabled) == "function" then
-                return opts.disabled() == true
-            elseif type(opts.disabled) == "boolean" then
-                return opts.disabled
-            end
-            local sv = GetSV()
-            if sv and sv.enabled ~= nil then
-                return not sv.enabled
+                local ov = opts.overlay
+                return not (ov and ov:IsRepositioning())
             end
             return false
         end
+    end
 
-        local repositionDisabled
-        if opts.repositionDisabled ~= nil then
-            repositionDisabled = opts.repositionDisabled
-        elseif opts.disabled ~= nil then
-            repositionDisabled = opts.disabled
-        else
-            repositionDisabled = BaseDisabled
-        end
-
-        local requireRepositionForReset
-        if opts.requireRepositionForReset ~= nil then
-            requireRepositionForReset = (opts.requireRepositionForReset == true)
-        else
-            requireRepositionForReset = (includeReposition and not alwaysMovable)
-        end
-
-        local resetDisabled
-        if opts.resetDisabled ~= nil then
-            resetDisabled = opts.resetDisabled
-        else
-            resetDisabled = function()
-                if BaseDisabled() then return true end
-                if requireRepositionForReset then
-                    local sv = GetSV()
-                    if sv and svKeys.reposition then
-                        return not sv[svKeys.reposition]
-                    end
-                    return not self:IsRepositioning()
+    if includeReposition then
+        controls[#controls + 1] = {
+            type = "checkbox",
+            name = opts.repositionName or opts.name or "Enable Repositioning (Drag)",
+            tooltip = opts.repositionTooltip or opts.tooltip or "Allows you to drag and reposition the overlay.",
+            getFunc = function()
+                local sv = GetSV()
+                if sv and repositionKey then
+                    return sv[repositionKey] == true
                 end
-                return false
+                local ov = opts.overlay
+                return (ov and ov:IsRepositioning()) == true
+            end,
+            setFunc = function(val)
+                local flag = (val == true)
+                local sv = GetSV()
+                if sv and repositionKey then
+                    sv[repositionKey] = flag
+                end
+                if type(opts.onRepositionSet) == "function" then
+                    opts.onRepositionSet(flag)
+                else
+                    local ov = GetOverlay()
+                    if ov then
+                        ov:SetRepositioning(flag)
+                    end
+                end
+            end,
+            default = (opts.repositionDefault ~= nil) and opts.repositionDefault or ((opts.default ~= nil) and opts.default or false),
+            width = "full",
+            disabled = repositionDisabled,
+        }
+    end
+
+    controls[#controls + 1] = {
+        type = "button",
+        name = opts.resetHorizontalName or "Reset Horizontal Position",
+        tooltip = opts.resetHorizontalTooltip,
+        func = function()
+            local ov = GetOverlay()
+            if ov then
+                ov:ResetHorizontal()
             end
-        end
+            if type(opts.onReset) == "function" then
+                opts.onReset("horizontal")
+            end
+        end,
+        width = "half",
+        disabled = resetDisabled,
+    }
 
-        if includeReposition then
-            controls[#controls + 1] = {
-                type = "checkbox",
-                name = opts.repositionName or opts.name or "Enable Repositioning (Drag)",
-                tooltip = opts.repositionTooltip or opts.tooltip or "Allows you to drag and reposition the overlay.",
-                getFunc = function()
-                    local sv = GetSV()
-                    if sv and svKeys.reposition then
-                        return sv[svKeys.reposition] == true
-                    end
-                    return self:IsRepositioning()
-                end,
-                setFunc = function(val)
-                    local flag = (val == true)
-                    local sv = GetSV()
-                    if sv and svKeys.reposition then
-                        sv[svKeys.reposition] = flag
-                    end
-                    if type(opts.onRepositionSet) == "function" then
-                        opts.onRepositionSet(flag)
-                    else
-                        self:SetRepositioning(flag)
-                    end
-                end,
-                default = (opts.repositionDefault ~= nil) and opts.repositionDefault or ((opts.default ~= nil) and opts.default or false),
-                width = "full",
-                disabled = repositionDisabled,
-            }
-        end
+    controls[#controls + 1] = {
+        type = "button",
+        name = opts.resetVerticalName or "Reset Vertical Position",
+        tooltip = opts.resetVerticalTooltip,
+        func = function()
+            local ov = GetOverlay()
+            if ov then
+                ov:ResetVertical()
+            end
+            if type(opts.onReset) == "function" then
+                opts.onReset("vertical")
+            end
+        end,
+        width = "half",
+        disabled = resetDisabled,
+    }
 
-        controls[#controls + 1] = {
-            type = "button",
-            name = opts.resetHorizontalName or "Reset Horizontal Position",
-            tooltip = opts.resetHorizontalTooltip,
-            func = function()
-                self:ResetHorizontal()
-                if type(opts.onReset) == "function" then
-                    opts.onReset("horizontal")
-                end
-            end,
-            width = "half",
-            disabled = resetDisabled,
-        }
-
-        controls[#controls + 1] = {
-            type = "button",
-            name = opts.resetVerticalName or "Reset Vertical Position",
-            tooltip = opts.resetVerticalTooltip,
-            func = function()
-                self:ResetVertical()
-                if type(opts.onReset) == "function" then
-                    opts.onReset("vertical")
-                end
-            end,
-            width = "half",
-            disabled = resetDisabled,
-        }
-
-        return controls
-    end
-
-    -- Apply initial movability and anchor
-    if control then
-        if alwaysMovable and frame._enabled then
-            if control.SetMovable then control:SetMovable(true) end
-            if control.SetMouseEnabled then control:SetMouseEnabled(true) end
-            if control.SetHandler then control:SetHandler("OnMoveStop", OnMoveStop) end
-        else
-            if control.SetMovable then control:SetMovable(false) end
-            if control.SetMouseEnabled then control:SetMouseEnabled(false) end
-        end
-        frame:ApplyAnchor()
-    end
-
-    return frame
+    return controls
 end
 
 -- =========================================================
--- TextOverlay
+-- MovableFrame (ZO_Object subclass)
 -- =========================================================
 
-function KRT.CreateTextOverlay(spec)
+local MovableFrame = ZO_Object:Subclass()
+
+function MovableFrame:New(spec)
+    local obj = ZO_Object.New(self)
+    obj:Initialize(spec)
+    return obj
+end
+
+function MovableFrame:Initialize(spec)
     spec = spec or {}
-
-    local function UI()
-        return KRT.Overlay.GetUIAdapter()
-    end
-
-    local ui = UI()
-    local C = ui.constants or DEFAULT_CONSTANTS
+    self._spec = spec
 
     local rawKeys = spec.svKeys or {}
-    local scaleKey = (rawKeys.scale == nil) and "fontScale" or rawKeys.scale
-    local repositionKey = (rawKeys.reposition == nil) and "enableReposition" or rawKeys.reposition
-    local textKey = (rawKeys.text == nil) and "text" or rawKeys.text
-    local colorKey = (rawKeys.color == nil) and "color" or rawKeys.color
-    local alignKey = (rawKeys.alignment == nil) and (rawKeys.textSide or "textSide") or rawKeys.alignment
+    self.svKeys = {
+        x = (rawKeys.x == nil) and "offsetX" or rawKeys.x,
+        y = (rawKeys.y == nil) and "offsetY" or rawKeys.y,
+        reposition = (rawKeys.reposition == nil) and "enableReposition" or rawKeys.reposition,
+        scale = rawKeys.scale,
+    }
 
-    local minScale = spec.minScale or 0.5
-    local maxScale = spec.maxScale or 3.0
-    local defaultScale = spec.defaultScale or 1.0
-    local minW = spec.minWidth or spec.minW or 60
-    local minH = spec.minHeight or spec.minH or 30
-    local autoResize = (spec.autoResize ~= false)
-    local fillLabel = (spec.fillLabel == true)
-    local resizeKey = "KRT_OverlayResize_" .. tostring(spec.name or "unnamed")
+    self.anchorMode = spec.anchorMode or "CENTER"
+    self._defaultX = spec.defaultX
+    self._defaultY = spec.defaultY
+    if self.anchorMode == "CENTER" then
+        if self._defaultX == nil then self._defaultX = 0 end
+        if self._defaultY == nil then self._defaultY = 0 end
+    end
 
-    local function GetSV()
-        if type(spec.getSV) == "function" then
-            return spec.getSV()
+    self._alwaysMovable = (spec.alwaysMovable == true)
+    self._dragTarget = spec.dragTarget or "tlw"
+    self._clampedToScreen = (spec.clampedToScreen ~= false)
+
+    local fragCfg = spec.sceneFragment
+    self._fragCfg = fragCfg
+    self._fragType = fragCfg and (fragCfg.type or "hudFade") or nil
+    self._fragScenes = fragCfg and (fragCfg.scenes or { "hud", "hudui" }) or nil
+    self._fragMenuScenes = fragCfg and fragCfg.menuScenes or nil
+
+    if spec.detachFragmentOnReposition ~= nil then
+        self._detachFragmentOnReposition = (spec.detachFragmentOnReposition == true)
+    else
+        self._detachFragmentOnReposition = (self._fragType == "hudFade")
+    end
+
+    local reused = false
+    local control = spec.name and _G[spec.name] or nil
+    if control then
+        reused = true
+    else
+        control = WINDOW_MANAGER:CreateTopLevelWindow(spec.name)
+    end
+
+    if spec.width ~= nil or spec.height ~= nil then
+        control:SetDimensions(spec.width or 120, spec.height or 40)
+    elseif not reused then
+        control:SetDimensions(120, 40)
+    end
+
+    control:SetClampedToScreen(self._clampedToScreen)
+    if spec.drawTier ~= nil then control:SetDrawTier(spec.drawTier) end
+    if spec.drawLayer ~= nil then control:SetDrawLayer(spec.drawLayer) end
+    if spec.drawLevel ~= nil then control:SetDrawLevel(spec.drawLevel) end
+    control:SetHidden(true)
+
+    local dragBG = nil
+    if spec.dragBackdrop then
+        local bgCfg = (type(spec.dragBackdrop) == "table") and spec.dragBackdrop or {}
+        local bgName = bgCfg.name or (spec.name and (spec.name .. "_DragBG") or nil)
+        local bgReused = false
+        if bgName and _G[bgName] then
+            dragBG = _G[bgName]
+            bgReused = true
+        else
+            dragBG = WINDOW_MANAGER:CreateControl(bgName, control, CT_BACKDROP)
         end
+        if not bgReused then
+            dragBG:SetAnchorFill(control)
+        end
+        dragBG:SetMouseEnabled(false)
+        if bgCfg.centerColor ~= nil or not bgReused then
+            dragBG:SetCenterColor(UnpackColor(bgCfg.centerColor, 0, 0, 0, 0.4))
+        end
+        if bgCfg.edgeColor ~= nil or not bgReused then
+            dragBG:SetEdgeColor(UnpackColor(bgCfg.edgeColor, 1, 1, 1, 0.7))
+        end
+        if bgCfg.edgeSize ~= nil or not bgReused then
+            dragBG:SetEdgeTexture("", 1, 1, bgCfg.edgeSize or 1)
+        end
+        dragBG:SetHidden(true)
+    end
+
+    self.name = spec.name
+    self.control = control
+    self.dragBG = dragBG
+    self.fragment = nil
+    self._dragControl = spec.dragControl
+    self._hiddenReasons = {}
+    self._lastFragmentShow = true
+    self._lastFragmentIncludeMenus = false
+    self._hasSyncedFragments = false
+    self._repositioning = false
+    self._savedDuringStop = false
+
+    local initSV = self:_GetSV()
+    if spec.enabled ~= nil then
+        self._enabled = (spec.enabled == true)
+    elseif initSV and initSV.enabled ~= nil then
+        self._enabled = (initSV.enabled == true)
+    else
+        self._enabled = true
+    end
+
+    self._onMoveStop = function()
+        self._savedDuringStop = true
+        self:_SavePosition()
+    end
+
+    self._onChildMouseDown = function(_, button)
+        if button ~= nil and button ~= MOUSE_BUTTON_INDEX_LEFT then return end
+        self.control:StartMoving()
+    end
+
+    self._onChildMouseUp = function(_, button)
+        if button ~= nil and button ~= MOUSE_BUTTON_INDEX_LEFT then return end
+        self._savedDuringStop = false
+        self.control:StopMovingOrResizing()
+        if not self._savedDuringStop then
+            self:_SavePosition()
+        end
+    end
+
+    if self._alwaysMovable and self._enabled then
+        control:SetMovable(true)
+        control:SetMouseEnabled(true)
+        control:SetHandler("OnMoveStop", self._onMoveStop)
+    else
+        control:SetMovable(false)
+        control:SetMouseEnabled(false)
+    end
+    self:ApplyAnchor()
+end
+
+function MovableFrame:_GetSV()
+    if type(self._spec.getSV) == "function" then
+        return self._spec.getSV()
+    end
+    return nil
+end
+
+function MovableFrame:_EnsureFragment()
+    if self.fragment ~= nil then
+        return self.fragment
+    end
+    if not (self._fragCfg and self.control) then
         return nil
     end
 
-    local function GetClampedScale()
-        local sv = GetSV()
-        local raw = (sv and scaleKey and sv[scaleKey]) or defaultScale
-        local num = tonumber(raw) or defaultScale
-        return Clamp(num, minScale, maxScale)
+    local frag
+    if self._fragType == "simple" then
+        frag = ZO_SimpleSceneFragment:New(self.control)
+    else
+        frag = ZO_HUDFadeSceneFragment:New(self.control)
+    end
+    self.fragment = frag
+    if type(self._fragCfg.onStateChange) == "function" then
+        frag:RegisterCallback("StateChange", self._fragCfg.onStateChange)
+    end
+    return frag
+end
+
+function MovableFrame:_RemoveFragmentFromAllScenes()
+    if not (self._fragCfg and self.fragment) then return end
+
+    if self._fragScenes then
+        for i = 1, #self._fragScenes do
+            RemoveFragmentIdempotent(GetSceneByName(self._fragScenes[i]), self.fragment)
+        end
+    end
+    if self._fragMenuScenes then
+        for i = 1, #self._fragMenuScenes do
+            RemoveFragmentIdempotent(GetSceneByName(self._fragMenuScenes[i]), self.fragment)
+        end
+    end
+end
+
+function MovableFrame:_SavePosition()
+    local ctrl = self.control
+    if not ctrl then return end
+    local sv = self:_GetSV()
+    if sv then
+        if self.anchorMode == "CENTER" then
+            local cx, cy = ctrl:GetCenter()
+            local rootCX, rootCY = GuiRoot:GetCenter()
+            if self.svKeys.x then sv[self.svKeys.x] = zo_round(cx - rootCX) end
+            if self.svKeys.y then sv[self.svKeys.y] = zo_round(cy - rootCY) end
+            self:ApplyAnchor()
+        else
+            if self.svKeys.x then sv[self.svKeys.x] = ctrl:GetLeft() end
+            if self.svKeys.y then sv[self.svKeys.y] = ctrl:GetTop() end
+        end
+    end
+    if type(self._spec.onDragStop) == "function" then
+        self._spec.onDragStop(self)
+    end
+end
+
+function MovableFrame:_DisableDragging()
+    local ctrl = self.control
+    if ctrl then
+        ctrl:SetMovable(false)
+        ctrl:SetMouseEnabled(false)
+        if not self._alwaysMovable then
+            ctrl:SetHandler("OnMoveStop", nil)
+        end
+    end
+    local dc = self._dragControl
+    if dc then
+        dc:SetMouseEnabled(false)
+        if not self._alwaysMovable then
+            dc:SetHandler("OnMouseDown", nil)
+            dc:SetHandler("OnMouseUp", nil)
+        end
+    end
+end
+
+function MovableFrame:GetControl()
+    return self.control
+end
+
+function MovableFrame:GetFragment()
+    return self:_EnsureFragment()
+end
+
+function MovableFrame:IsEnabled()
+    return self._enabled == true
+end
+
+function MovableFrame:IsRepositioning()
+    return self._repositioning == true
+end
+
+function MovableFrame:IsHidden()
+    return self.control:IsHidden()
+end
+
+function MovableFrame:SetHidden(hidden)
+    if not self._enabled then
+        self.control:SetHidden(true)
+        return
+    end
+    self.control:SetHidden(hidden == true)
+end
+
+function MovableFrame:SetHiddenForReason(reason, hidden)
+    if reason == nil then return end
+    local isHidden = (hidden == true)
+    self._hiddenReasons[reason] = isHidden or nil
+
+    local frag = self:_EnsureFragment()
+    if frag then
+        frag:SetHiddenForReason(reason, isHidden)
+    else
+        self:SetHidden(next(self._hiddenReasons) ~= nil)
+    end
+end
+
+function MovableFrame:SetDimensions(w, h)
+    self.control:SetDimensions(w, h)
+end
+
+function MovableFrame:SetScale(scale)
+    if type(scale) == "number" then
+        self.control:SetScale(scale)
+    end
+end
+
+function MovableFrame:ApplyAnchor()
+    local ctrl = self.control
+    local sv = self:_GetSV()
+
+    if self.svKeys.scale and sv and type(sv[self.svKeys.scale]) == "number" then
+        ctrl:SetScale(sv[self.svKeys.scale])
     end
 
-    -- Build underlying MovableFrame WITHOUT svKeys.scale so TLW is never double-scaled
+    ctrl:ClearAnchors()
+
+    if self.anchorMode == "CENTER" then
+        local ox = (sv and self.svKeys.x and sv[self.svKeys.x] ~= nil) and sv[self.svKeys.x] or self._defaultX
+        local oy = (sv and self.svKeys.y and sv[self.svKeys.y] ~= nil) and sv[self.svKeys.y] or self._defaultY
+        ctrl:SetAnchor(CENTER, GuiRoot, CENTER, ox or 0, oy or 0)
+    else
+        local sx = (sv and self.svKeys.x and sv[self.svKeys.x] ~= nil) and sv[self.svKeys.x] or self._defaultX
+        local sy = (sv and self.svKeys.y and sv[self.svKeys.y] ~= nil) and sv[self.svKeys.y] or self._defaultY
+        if sx ~= nil and sy ~= nil then
+            ctrl:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, sx, sy)
+        else
+            ctrl:SetAnchor(CENTER, GuiRoot, CENTER, 0, 0)
+        end
+    end
+end
+
+function MovableFrame:ResetHorizontal()
+    local sv = self:_GetSV()
+    if not sv then return end
+
+    if self.anchorMode == "CENTER" then
+        if self.svKeys.x then sv[self.svKeys.x] = self._defaultX or 0 end
+    else
+        local rootW, rootH = GuiRoot:GetWidth(), GuiRoot:GetHeight()
+        local w = self.control:GetWidth()
+        local h = self.control:GetHeight()
+        local scale = (self.svKeys.scale and type(sv[self.svKeys.scale]) == "number") and sv[self.svKeys.scale] or 1.0
+
+        if self.svKeys.x then
+            sv[self.svKeys.x] = (rootW - w * scale) / 2
+        end
+        if self.svKeys.y and sv[self.svKeys.y] == nil then
+            local currentTop = self.control:GetTop()
+            if currentTop ~= nil then
+                sv[self.svKeys.y] = currentTop
+            elseif self._defaultY ~= nil then
+                sv[self.svKeys.y] = self._defaultY
+            else
+                sv[self.svKeys.y] = (rootH - h * scale) / 2
+            end
+        end
+    end
+
+    self:ApplyAnchor()
+end
+
+function MovableFrame:ResetVertical()
+    local sv = self:_GetSV()
+    if not sv then return end
+
+    if self.anchorMode == "CENTER" then
+        if self.svKeys.y then sv[self.svKeys.y] = self._defaultY or 0 end
+    else
+        local rootW, rootH = GuiRoot:GetWidth(), GuiRoot:GetHeight()
+        local w = self.control:GetWidth()
+        local h = self.control:GetHeight()
+        local scale = (self.svKeys.scale and type(sv[self.svKeys.scale]) == "number") and sv[self.svKeys.scale] or 1.0
+
+        if self.svKeys.y then
+            sv[self.svKeys.y] = (rootH - h * scale) / 2
+        end
+        if self.svKeys.x and sv[self.svKeys.x] == nil then
+            local currentLeft = self.control:GetLeft()
+            if currentLeft ~= nil then
+                sv[self.svKeys.x] = currentLeft
+            elseif self._defaultX ~= nil then
+                sv[self.svKeys.x] = self._defaultX
+            else
+                sv[self.svKeys.x] = (rootW - w * scale) / 2
+            end
+        end
+    end
+
+    self:ApplyAnchor()
+end
+
+function MovableFrame:SyncSceneFragments(opts)
+    if not self._fragCfg then return end
+
+    if type(opts) == "table" then
+        if opts.show ~= nil then
+            self._lastFragmentShow = (opts.show == true)
+        end
+        if opts.includeMenus ~= nil then
+            self._lastFragmentIncludeMenus = (opts.includeMenus == true)
+        end
+    end
+    self._hasSyncedFragments = true
+
+    local show = self._lastFragmentShow
+    local includeMenus = self._lastFragmentIncludeMenus
+
+    if not self._enabled or show == false then
+        self:_RemoveFragmentFromAllScenes()
+        self.control:SetHidden(true)
+        return
+    end
+
+    if self._repositioning and self._detachFragmentOnReposition then
+        self:_RemoveFragmentFromAllScenes()
+        self.control:SetHidden(false)
+        return
+    end
+
+    local frag = self:_EnsureFragment()
+    local attachedScenes = {}
+
+    if self._fragScenes then
+        for i = 1, #self._fragScenes do
+            local sName = self._fragScenes[i]
+            AddFragmentIdempotent(GetSceneByName(sName), frag)
+            attachedScenes[#attachedScenes + 1] = sName
+        end
+    end
+
+    if self._fragMenuScenes then
+        for i = 1, #self._fragMenuScenes do
+            local sName = self._fragMenuScenes[i]
+            local scene = GetSceneByName(sName)
+            if includeMenus then
+                AddFragmentIdempotent(scene, frag)
+                attachedScenes[#attachedScenes + 1] = sName
+            else
+                RemoveFragmentIdempotent(scene, frag)
+            end
+        end
+    end
+
+    local anyShowing = false
+    for i = 1, #attachedScenes do
+        if SCENE_MANAGER:IsShowing(attachedScenes[i]) then
+            anyShowing = true
+            break
+        end
+    end
+    if not anyShowing then
+        self.control:SetHidden(true)
+    elseif next(self._hiddenReasons) == nil then
+        self.control:SetHidden(false)
+    end
+end
+
+function MovableFrame:SetEnabled(enabled)
+    self._enabled = (enabled == true)
+
+    if not self._enabled then
+        self._repositioning = false
+        self:_DisableDragging()
+        if self.dragBG then
+            self.dragBG:SetHidden(true)
+        end
+        self:_RemoveFragmentFromAllScenes()
+        self.control:SetHidden(true)
+        return
+    end
+
+    if self._alwaysMovable then
+        self.control:SetMovable(true)
+        self.control:SetMouseEnabled(true)
+        self.control:SetHandler("OnMoveStop", self._onMoveStop)
+    end
+end
+
+function MovableFrame:SetRepositioning(enabled, dragControl)
+    if dragControl ~= nil then
+        self._dragControl = dragControl
+    end
+
+    local want = (enabled == true)
+
+    if not self._enabled then
+        self._repositioning = false
+        self:_DisableDragging()
+        if self.dragBG then
+            self.dragBG:SetHidden(true)
+        end
+        self.control:SetHidden(true)
+        return
+    end
+
+    self._repositioning = want
+
+    local ctrl = self.control
+    local dc = self._dragControl
+
+    if self._dragTarget == "child" and dc then
+        if want then
+            ctrl:SetMovable(true)
+            ctrl:SetMouseEnabled(true)
+            ctrl:SetHandler("OnMoveStop", self._onMoveStop)
+            dc:SetMouseEnabled(true)
+            dc:SetHandler("OnMouseDown", self._onChildMouseDown)
+            dc:SetHandler("OnMouseUp", self._onChildMouseUp)
+        else
+            if not self._alwaysMovable then
+                ctrl:SetMovable(false)
+                ctrl:SetMouseEnabled(false)
+                ctrl:SetHandler("OnMoveStop", nil)
+            end
+            dc:SetMouseEnabled(false)
+            dc:SetHandler("OnMouseDown", nil)
+            dc:SetHandler("OnMouseUp", nil)
+        end
+    else
+        if want then
+            ctrl:SetMovable(true)
+            ctrl:SetMouseEnabled(true)
+            ctrl:SetHandler("OnMoveStop", self._onMoveStop)
+        elseif not self._alwaysMovable then
+            ctrl:SetMovable(false)
+            ctrl:SetMouseEnabled(false)
+            ctrl:SetHandler("OnMoveStop", nil)
+        end
+    end
+
+    if self.dragBG then
+        self.dragBG:SetHidden(not want)
+    end
+
+    if self._fragCfg and self._detachFragmentOnReposition then
+        if want then
+            self:_RemoveFragmentFromAllScenes()
+        else
+            self:SyncSceneFragments()
+        end
+    end
+
+    if want then
+        ctrl:SetHidden(false)
+    end
+
+    if type(self._spec.onRepositionChanged) == "function" then
+        self._spec.onRepositionChanged(want)
+    end
+end
+
+function MovableFrame:AppendPositionLAMControls(controls, opts)
+    local forwarded = {}
+    if type(opts) == "table" then
+        for k, v in pairs(opts) do
+            forwarded[k] = v
+        end
+    end
+    forwarded.overlay = self
+    forwarded.svKeys = forwarded.svKeys or self.svKeys
+    forwarded.alwaysMovable = (forwarded.alwaysMovable == nil) and self._alwaysMovable or forwarded.alwaysMovable
+    if forwarded.getSV == nil then
+        forwarded.getSV = self._spec.getSV
+    end
+    return KRT.Overlay.AppendPositionLAMControls(controls, forwarded)
+end
+
+function KRT.CreateMovableFrame(spec)
+    return MovableFrame:New(spec)
+end
+
+-- =========================================================
+-- TextOverlay (ZO_Object subclass)
+-- =========================================================
+
+local TextOverlay = ZO_Object:Subclass()
+
+function TextOverlay:New(spec)
+    local obj = ZO_Object.New(self)
+    obj:Initialize(spec)
+    return obj
+end
+
+function TextOverlay:Initialize(spec)
+    spec = spec or {}
+    self._spec = spec
+
+    local rawKeys = spec.svKeys or {}
+    self._scaleKey = (rawKeys.scale == nil) and "fontScale" or rawKeys.scale
+    self._repositionKey = (rawKeys.reposition == nil) and "enableReposition" or rawKeys.reposition
+    self._textKey = (rawKeys.text == nil) and "text" or rawKeys.text
+    self._colorKey = (rawKeys.color == nil) and "color" or rawKeys.color
+    self._alignKey = (rawKeys.alignment == nil) and "textSide" or rawKeys.alignment
+
+    self._minScale = spec.minScale or 0.5
+    self._maxScale = spec.maxScale or 3.0
+    self._defaultScale = spec.defaultScale or 1.0
+    self._minW = spec.minWidth or spec.minW or 60
+    self._minH = spec.minHeight or spec.minH or 30
+    self._autoResize = (spec.autoResize ~= false)
+    self._resizeKey = "KRT_OverlayResize_" .. tostring(spec.name or "unnamed")
+
+    -- Omit svKeys.scale on underlying MovableFrame so TLW is never double-scaled
     local frameSpec = {
         name = spec.name,
         getSV = spec.getSV,
@@ -1010,8 +819,8 @@ function KRT.CreateTextOverlay(spec)
         defaultY = spec.defaultY,
         width = spec.width,
         height = spec.height,
-        drawTier = (spec.drawTier == nil) and C.DT_HIGH or (spec.drawTier ~= false and spec.drawTier or nil),
-        drawLayer = (spec.drawLayer == nil) and C.DL_OVERLAY or (spec.drawLayer ~= false and spec.drawLayer or nil),
+        drawTier = (spec.drawTier == nil) and DT_HIGH or (spec.drawTier ~= false and spec.drawTier or nil),
+        drawLayer = (spec.drawLayer == nil) and DL_OVERLAY or (spec.drawLayer ~= false and spec.drawLayer or nil),
         drawLevel = spec.drawLevel,
         clampedToScreen = spec.clampedToScreen,
         alwaysMovable = spec.alwaysMovable,
@@ -1024,381 +833,341 @@ function KRT.CreateTextOverlay(spec)
         enabled = spec.enabled,
     }
 
-    local frame = KRT.CreateMovableFrame(frameSpec)
+    local frame = MovableFrame:New(frameSpec)
     local control = frame.control
 
-    -- Reuse or create CT_LABEL child
     local labelName = spec.labelName or (spec.name and (spec.name .. "_Lbl") or nil)
-    local label = nil
-    if labelName and ui.getControlByName then
-        label = ui.getControlByName(labelName)
-    end
-    if not label and control and ui.createControl then
-        label = ui.createControl(labelName, control, C.CT_LABEL)
+    local label = labelName and _G[labelName] or nil
+    if not label then
+        label = WINDOW_MANAGER:CreateControl(labelName, control, CT_LABEL)
     end
 
-    if label then
-        if label.SetFont then
-            label:SetFont(spec.font or "ZoFontWinH1")
-        end
-        if label.SetVerticalAlignment then
-            label:SetVerticalAlignment(C.TEXT_ALIGN_CENTER)
-        end
-        if label.SetHorizontalAlignment then
-            local initSV = GetSV()
-            local side = (initSV and alignKey and initSV[alignKey]) or spec.alignment or "center"
-            label:SetHorizontalAlignment(ResolveAlignment(side, C))
-        end
-        if spec.color ~= nil and label.SetColor then
-            label:SetColor(UnpackColor(spec.color, 1, 1, 1, 1))
-        end
-        if spec.wrapMode ~= nil and label.SetWrapMode then
-            local wm = ResolveWrapMode(spec.wrapMode, C)
-            if wm ~= nil then
-                label:SetWrapMode(wm)
-            end
-        end
-        if label.ClearAnchors then
-            label:ClearAnchors()
-        end
-        if fillLabel then
-            if label.SetAnchorFill then
-                label:SetAnchorFill(control)
-            elseif label.SetAnchor then
-                label:SetAnchor(C.TOPLEFT, control, C.TOPLEFT, 0, 0)
-            end
-        else
-            if label.SetAnchor then
-                label:SetAnchor(C.CENTER, control, C.CENTER, 0, 0)
-            end
-        end
-        if label.SetScale then
-            label:SetScale(GetClampedScale())
+    label:SetFont(spec.font or "ZoFontWinH1")
+    label:SetVerticalAlignment(TEXT_ALIGN_CENTER)
+    local initSV = self:_GetSV()
+    local side = (initSV and self._alignKey and initSV[self._alignKey]) or spec.alignment or "center"
+    label:SetHorizontalAlignment(ResolveAlignment(side))
+    if spec.color ~= nil then
+        label:SetColor(UnpackColor(spec.color, 1, 1, 1, 1))
+    end
+    if spec.wrapMode ~= nil then
+        local wm = ResolveWrapMode(spec.wrapMode)
+        if wm ~= nil then
+            label:SetWrapMode(wm)
         end
     end
+    label:ClearAnchors()
+    if spec.fillLabel == true then
+        label:SetAnchorFill(control)
+    else
+        label:SetAnchor(CENTER, control, CENTER, 0, 0)
+    end
+    label:SetScale(self:_GetClampedScale())
 
-    if frameSpec.dragTarget == "child" and label then
+    if frameSpec.dragTarget == "child" then
         frame._dragControl = label
     end
 
-    local overlay = {
-        name = spec.name,
-        frame = frame,
-        control = control,
-        label = label,
-        dragBG = frame.dragBG,
-        _enabled = frame._enabled,
-        _fallbackTimerId = nil,
-        _resizeGeneration = 0,
-    }
+    self.name = spec.name
+    self.frame = frame
+    self.control = control
+    self.label = label
+    self.dragBG = frame.dragBG
+    self._enabled = frame._enabled
+    self._fallbackTimerId = nil
+    self._resizeGeneration = 0
 
-    local function CancelAutoHideTimer()
-        if spec.mod then
-            if spec.mod.CancelTimer then
-                spec.mod:CancelTimer("overlay_autohide")
-            elseif spec.mod.ClearTimer then
-                spec.mod:ClearTimer("overlay_autohide")
-            end
-        end
-        if overlay._fallbackTimerId ~= nil then
-            local rt = KRT.GetRuntime and KRT.GetRuntime() or nil
-            if rt and rt.removeCallLater then
-                rt.removeCallLater(overlay._fallbackTimerId)
-            elseif type(zo_removeCallLater) == "function" then
-                zo_removeCallLater(overlay._fallbackTimerId)
-            end
-            overlay._fallbackTimerId = nil
+    local initText = nil
+    if initSV and self._textKey and type(initSV[self._textKey]) == "string" and initSV[self._textKey] ~= "" then
+        initText = initSV[self._textKey]
+    elseif spec.defaultText ~= nil then
+        initText = spec.defaultText
+    end
+    local initColor = (initSV and self._colorKey and type(initSV[self._colorKey]) == "table") and initSV[self._colorKey] or spec.color
+    if initColor ~= nil then
+        label:SetColor(UnpackColor(initColor, 1, 1, 1, 1))
+    end
+    if initText ~= nil then
+        label:SetText(initText)
+    end
+end
+
+function TextOverlay:_GetSV()
+    if type(self._spec.getSV) == "function" then
+        return self._spec.getSV()
+    end
+    return nil
+end
+
+function TextOverlay:_GetClampedScale()
+    local sv = self:_GetSV()
+    local raw = (sv and self._scaleKey and sv[self._scaleKey]) or self._defaultScale
+    return zo_clamp(tonumber(raw) or self._defaultScale, self._minScale, self._maxScale)
+end
+
+function TextOverlay:_CancelAutoHideTimer()
+    local mod = self._spec.mod
+    if mod and mod.CancelTimer then
+        mod:CancelTimer("overlay_autohide")
+    end
+    if self._fallbackTimerId ~= nil then
+        zo_removeCallLater(self._fallbackTimerId)
+        self._fallbackTimerId = nil
+    end
+end
+
+function TextOverlay:_ScheduleAutoHideTimer(durationMs)
+    self:_CancelAutoHideTimer()
+    local function OnAutoHide()
+        self._fallbackTimerId = nil
+        if not self:IsRepositioning() then
+            self:Hide()
         end
     end
+    local mod = self._spec.mod
+    if mod and mod.SetTimer then
+        mod:SetTimer("overlay_autohide", durationMs, OnAutoHide)
+    else
+        self._fallbackTimerId = zo_callLater(OnAutoHide, durationMs)
+    end
+end
 
-    local function ScheduleAutoHideTimer(durationMs)
-        CancelAutoHideTimer()
-        local function OnAutoHide()
-            overlay._fallbackTimerId = nil
-            if not overlay:IsRepositioning() then
-                overlay.frame:SetHidden(true)
-            end
+function TextOverlay:_ScheduleAutoResize()
+    if not self._autoResize then return end
+    self._resizeGeneration = self._resizeGeneration + 1
+    local myGen = self._resizeGeneration
+    local tries = 0
+
+    local function AttemptResize()
+        if myGen ~= self._resizeGeneration then return end
+        tries = tries + 1
+
+        local curScale = self:_GetClampedScale()
+        local tw = self.label:GetTextWidth()
+        local th = self.label:GetTextHeight()
+
+        if (tw <= 0 or th <= 0) and tries < 6 then
+            KRT.DebounceNextFrame(self._resizeKey, AttemptResize)
+            return
         end
-        if spec.mod and spec.mod.SetTimer then
-            spec.mod:SetTimer("overlay_autohide", durationMs, OnAutoHide)
-        else
-            local rt = KRT.GetRuntime and KRT.GetRuntime() or nil
-            if rt and rt.callLater then
-                overlay._fallbackTimerId = rt.callLater(OnAutoHide, durationMs)
-            elseif type(zo_callLater) == "function" then
-                overlay._fallbackTimerId = zo_callLater(OnAutoHide, durationMs)
-            end
-        end
+
+        local targetW = math.max(self._minW, tw * curScale + 16)
+        local targetH = math.max(self._minH, th * curScale + 10)
+        -- Only resize TLW hitbox so un-filled CT_LABEL text is never clipped on future SetText calls
+        self.control:SetDimensions(targetW, targetH)
     end
 
-    local function ScheduleAutoResize()
-        if not autoResize then return end
-        if not (overlay.control and overlay.label) then return end
+    KRT.DebounceNextFrame(self._resizeKey, AttemptResize)
+end
 
-        overlay._resizeGeneration = overlay._resizeGeneration + 1
-        local myGen = overlay._resizeGeneration
-        local tries = 0
-
-        local function AttemptResize()
-            if myGen ~= overlay._resizeGeneration then return end
-            tries = tries + 1
-
-            local curScale = GetClampedScale()
-            local tw = (overlay.label.GetTextWidth and overlay.label:GetTextWidth()) or 0
-            local th = (overlay.label.GetTextHeight and overlay.label:GetTextHeight()) or 0
-
-            if (tw <= 0 or th <= 0) and tries < 6 and type(KRT.DebounceNextFrame) == "function" then
-                KRT.DebounceNextFrame(resizeKey, AttemptResize)
-                return
-            end
-
-            local targetW = math.max(minW, tw * curScale + 16)
-            local targetH = math.max(minH, th * curScale + 10)
-
-            -- Only resize the TLW hitbox; never constrain an un-filled CT_LABEL's dimensions
-            -- or ESO will clip/wrap text to that box on subsequent SetText calls.
-            if overlay.control.SetDimensions then
-                overlay.control:SetDimensions(targetW, targetH)
-            end
+function TextOverlay:_ResolveRepositionPlaceholder()
+    local ph = self._spec.repositionPlaceholder
+    if ph == nil then return nil, nil end
+    if type(ph) == "function" then
+        local a, b = ph(self)
+        if type(a) == "table" then
+            return a.text or a[1], a.color or a[2]
         end
+        return a, b
+    elseif type(ph) == "table" then
+        return ph.text or ph[1], ph.color or ph[2]
+    elseif type(ph) == "string" then
+        return ph, nil
+    end
+    return nil, nil
+end
 
-        if type(KRT.DebounceNextFrame) == "function" then
-            KRT.DebounceNextFrame(resizeKey, AttemptResize)
-        else
-            AttemptResize()
-        end
+function TextOverlay:SetText(text, color)
+    self.label:SetText(text or "")
+    if color ~= nil then
+        self.label:SetColor(UnpackColor(color, 1, 1, 1, 1))
+    end
+    self.label:SetScale(self:_GetClampedScale())
+    if self._autoResize then
+        self:_ScheduleAutoResize()
+    end
+end
+
+function TextOverlay:SetAlignment(side)
+    self.label:SetHorizontalAlignment(ResolveAlignment(side))
+end
+
+function TextOverlay:ApplyStyle()
+    local sv = self:_GetSV()
+    local side = (sv and self._alignKey and sv[self._alignKey]) or self._spec.alignment or "center"
+    self:SetAlignment(side)
+
+    local color = (sv and self._colorKey and type(sv[self._colorKey]) == "table") and sv[self._colorKey] or self._spec.color
+    local text = nil
+    if sv and self._textKey and type(sv[self._textKey]) == "string" and sv[self._textKey] ~= "" then
+        text = sv[self._textKey]
+    elseif self._spec.defaultText ~= nil then
+        text = self._spec.defaultText
     end
 
-    local function ResolveRepositionPlaceholder()
-        local ph = spec.repositionPlaceholder
-        if ph == nil then return nil, nil end
-        if type(ph) == "function" then
-            local a, b = ph(overlay)
-            if type(a) == "table" then
-                return a.text or a[1], a.color or a[2]
-            end
-            return a, b
-        elseif type(ph) == "table" then
-            return ph.text or ph[1], ph.color or ph[2]
-        elseif type(ph) == "string" then
-            return ph, nil
-        end
-        return nil, nil
-    end
-
-    function overlay:SetText(text, color)
-        if not self.label then return end
-        if self.label.SetText then
-            self.label:SetText(text or "")
-        end
-        if color ~= nil and self.label.SetColor then
+    if text ~= nil then
+        self:SetText(text, color)
+    else
+        if color ~= nil then
             self.label:SetColor(UnpackColor(color, 1, 1, 1, 1))
         end
-        local scale = GetClampedScale()
-        if self.label.SetScale then
-            self.label:SetScale(scale)
-        end
-        if autoResize then
-            ScheduleAutoResize()
+        self.label:SetScale(self:_GetClampedScale())
+        if self._autoResize then
+            self:_ScheduleAutoResize()
         end
     end
+end
 
-    function overlay:SetAlignment(side)
-        if not (self.label and self.label.SetHorizontalAlignment) then return end
-        local consts = UI().constants or DEFAULT_CONSTANTS
-        self.label:SetHorizontalAlignment(ResolveAlignment(side, consts))
+function TextOverlay:CancelAutoHide()
+    self:_CancelAutoHideTimer()
+end
+
+function TextOverlay:Show(opts)
+    if not self._enabled then return end
+    opts = opts or {}
+
+    self:_CancelAutoHideTimer()
+
+    if opts.text ~= nil then
+        self:SetText(opts.text, opts.color)
+    elseif opts.color ~= nil then
+        self.label:SetColor(UnpackColor(opts.color, 1, 1, 1, 1))
+        self.label:SetScale(self:_GetClampedScale())
+        if self._autoResize then
+            self:_ScheduleAutoResize()
+        end
+    else
+        self:ApplyStyle()
     end
 
-    function overlay:ApplyStyle()
-        if not self.label then return end
-        local sv = GetSV()
-
-        local side = (sv and alignKey and sv[alignKey]) or spec.alignment or "center"
-        self:SetAlignment(side)
-
-        local color = (sv and colorKey and type(sv[colorKey]) == "table") and sv[colorKey] or spec.color
-        local text = nil
-        if sv and textKey and type(sv[textKey]) == "string" and sv[textKey] ~= "" then
-            text = sv[textKey]
-        elseif spec.defaultText ~= nil then
-            text = spec.defaultText
-        end
-
-        if text ~= nil then
-            self:SetText(text, color)
-        else
-            if color ~= nil and self.label.SetColor then
-                self.label:SetColor(UnpackColor(color, 1, 1, 1, 1))
-            end
-            local scale = GetClampedScale()
-            if self.label.SetScale then
-                self.label:SetScale(scale)
-            end
-            if autoResize then
-                ScheduleAutoResize()
-            end
-        end
-    end
-
-    function overlay:CancelAutoHide()
-        CancelAutoHideTimer()
-    end
-
-    function overlay:Show(opts)
-        if not self._enabled then return end
-        opts = opts or {}
-
-        CancelAutoHideTimer()
-
-        if opts.text ~= nil then
-            self:SetText(opts.text, opts.color)
-        elseif opts.color ~= nil then
-            if self.label and self.label.SetColor then
-                self.label:SetColor(UnpackColor(opts.color, 1, 1, 1, 1))
-            end
-            if self.label and self.label.SetScale then
-                self.label:SetScale(GetClampedScale())
-            end
-            if autoResize then
-                ScheduleAutoResize()
-            end
-        else
-            self:ApplyStyle()
-        end
-
+    if self.frame._fragCfg and not self:IsRepositioning() then
+        self.frame:SyncSceneFragments({ show = true })
+    else
         self.frame:SetHidden(false)
-
-        if opts.durationMs and opts.durationMs > 0 and not self:IsRepositioning() then
-            ScheduleAutoHideTimer(opts.durationMs)
-        end
     end
 
-    function overlay:Hide(force)
-        CancelAutoHideTimer()
-        if force or not self:IsRepositioning() then
+    if opts.durationMs and opts.durationMs > 0 and not self:IsRepositioning() then
+        self:_ScheduleAutoHideTimer(opts.durationMs)
+    end
+end
+
+function TextOverlay:Hide(force)
+    self:_CancelAutoHideTimer()
+    if force or not self:IsRepositioning() then
+        if self.frame._fragCfg then
+            self.frame:SyncSceneFragments({ show = false })
+        else
             self.frame:SetHidden(true)
         end
     end
+end
 
-    function overlay:SetEnabled(enabled)
-        self._enabled = (enabled == true)
-        CancelAutoHideTimer()
-        if not self._enabled and type(KRT.CancelDebounce) == "function" then
-            self._resizeGeneration = self._resizeGeneration + 1
-            KRT.CancelDebounce(resizeKey)
-        end
-
-        self.frame:SetEnabled(self._enabled)
-
-        if self._enabled then
-            local sv = GetSV()
-            if sv and repositionKey and sv[repositionKey] == true then
-                self:SetRepositioning(true)
-            end
-        end
+function TextOverlay:SetEnabled(enabled)
+    self._enabled = (enabled == true)
+    self:_CancelAutoHideTimer()
+    if not self._enabled then
+        self._resizeGeneration = self._resizeGeneration + 1
+        KRT.CancelDebounce(self._resizeKey)
     end
 
-    function overlay:SetRepositioning(enabled)
-        local flag = (enabled == true)
-        local sv = GetSV()
-        if sv and repositionKey then
-            sv[repositionKey] = flag
-        end
+    self.frame:SetEnabled(self._enabled)
 
-        CancelAutoHideTimer()
-        self.frame:SetRepositioning(flag, self.label)
-
-        if self:IsRepositioning() and spec.repositionPlaceholder ~= nil then
-            local phText, phColor = ResolveRepositionPlaceholder()
-            if phText ~= nil or phColor ~= nil then
-                self:SetText(phText, phColor)
-            end
+    if self._enabled then
+        local sv = self:_GetSV()
+        if sv and self._repositionKey and sv[self._repositionKey] == true then
+            self:SetRepositioning(true)
         end
     end
+end
 
-    -- Forwarded MovableFrame methods
-    function overlay:GetControl()
-        return self.control
+function TextOverlay:SetRepositioning(enabled)
+    local flag = (enabled == true)
+    local sv = self:_GetSV()
+    if sv and self._repositionKey then
+        sv[self._repositionKey] = flag
     end
 
-    function overlay:GetLabel()
-        return self.label
-    end
+    self:_CancelAutoHideTimer()
+    self.frame:SetRepositioning(flag, self.label)
 
-    function overlay:GetFragment()
-        return self.frame:GetFragment()
-    end
-
-    function overlay:IsEnabled()
-        return self._enabled == true
-    end
-
-    function overlay:ApplyAnchor()
-        return self.frame:ApplyAnchor()
-    end
-
-    function overlay:ResetHorizontal()
-        return self.frame:ResetHorizontal()
-    end
-
-    function overlay:ResetVertical()
-        return self.frame:ResetVertical()
-    end
-
-    function overlay:IsRepositioning()
-        return self.frame:IsRepositioning()
-    end
-
-    function overlay:IsHidden()
-        return self.frame:IsHidden()
-    end
-
-    function overlay:SyncSceneFragments(opts)
-        return self.frame:SyncSceneFragments(opts)
-    end
-
-    function overlay:SetHiddenForReason(reason, hidden)
-        return self.frame:SetHiddenForReason(reason, hidden)
-    end
-
-    function overlay:SetDimensions(w, h)
-        return self.frame:SetDimensions(w, h)
-    end
-
-    function overlay:AppendPositionLAMControls(controls, opts)
-        local forwarded = {}
-        if type(opts) == "table" then
-            for k, v in pairs(opts) do
-                forwarded[k] = v
-            end
-        end
-        local userCallback = forwarded.onRepositionSet
-        forwarded.onRepositionSet = function(val)
-            self:SetRepositioning(val)
-            if type(userCallback) == "function" then
-                userCallback(val)
-            end
-        end
-        return self.frame:AppendPositionLAMControls(controls, forwarded)
-    end
-
-    -- Apply initial SV text/color/style if available (without unhiding)
-    if label then
-        local initSV = GetSV()
-        local initText = nil
-        if initSV and textKey and type(initSV[textKey]) == "string" and initSV[textKey] ~= "" then
-            initText = initSV[textKey]
-        elseif spec.defaultText ~= nil then
-            initText = spec.defaultText
-        end
-        local initColor = (initSV and colorKey and type(initSV[colorKey]) == "table") and initSV[colorKey] or spec.color
-        if initColor ~= nil and label.SetColor then
-            label:SetColor(UnpackColor(initColor, 1, 1, 1, 1))
-        end
-        if initText ~= nil and label.SetText then
-            label:SetText(initText)
+    if self:IsRepositioning() and self._spec.repositionPlaceholder ~= nil then
+        local phText, phColor = self:_ResolveRepositionPlaceholder()
+        if phText ~= nil or phColor ~= nil then
+            self:SetText(phText, phColor)
         end
     end
+end
 
-    return overlay
+function TextOverlay:GetControl()
+    return self.control
+end
+
+function TextOverlay:GetLabel()
+    return self.label
+end
+
+function TextOverlay:GetFragment()
+    return self.frame:GetFragment()
+end
+
+function TextOverlay:IsEnabled()
+    return self._enabled == true
+end
+
+function TextOverlay:ApplyAnchor()
+    return self.frame:ApplyAnchor()
+end
+
+function TextOverlay:ResetHorizontal()
+    return self.frame:ResetHorizontal()
+end
+
+function TextOverlay:ResetVertical()
+    return self.frame:ResetVertical()
+end
+
+function TextOverlay:IsRepositioning()
+    return self.frame:IsRepositioning()
+end
+
+function TextOverlay:IsHidden()
+    return self.frame:IsHidden()
+end
+
+function TextOverlay:SyncSceneFragments(opts)
+    return self.frame:SyncSceneFragments(opts)
+end
+
+function TextOverlay:SetHiddenForReason(reason, hidden)
+    return self.frame:SetHiddenForReason(reason, hidden)
+end
+
+function TextOverlay:SetDimensions(w, h)
+    return self.frame:SetDimensions(w, h)
+end
+
+function TextOverlay:AppendPositionLAMControls(controls, opts)
+    local forwarded = {}
+    if type(opts) == "table" then
+        for k, v in pairs(opts) do
+            forwarded[k] = v
+        end
+    end
+    local userCallback = forwarded.onRepositionSet
+    forwarded.onRepositionSet = function(val)
+        self:SetRepositioning(val)
+        if type(userCallback) == "function" then
+            userCallback(val)
+        end
+    end
+    forwarded.overlay = self
+    forwarded.svKeys = forwarded.svKeys or { reposition = self._repositionKey }
+    if forwarded.getSV == nil then
+        forwarded.getSV = self._spec.getSV
+    end
+    return KRT.Overlay.AppendPositionLAMControls(controls, forwarded)
+end
+
+function KRT.CreateTextOverlay(spec)
+    return TextOverlay:New(spec)
 end

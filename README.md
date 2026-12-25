@@ -1,6 +1,6 @@
 # Kwibus Random Things (KRT)
 
-[![Addon Version](https://img.shields.io/badge/Version-1.8.3-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
+[![Addon Version](https://img.shields.io/badge/Version-1.8.4-blue.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![Author](https://img.shields.io/badge/author-Kwiebe--Kwibus-e6202d.svg)](https://github.com/Kwiebe-Kwibus)
 [![ESO API](https://img.shields.io/badge/API-101051%20101052-green.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
 [![ESOUI Download](https://img.shields.io/badge/ESOUI-KRT-orange.svg)](https://www.esoui.com/downloads/info4450-KwibusRandomThingsKRT.html)
@@ -37,7 +37,7 @@ An enhanced on-screen equipment and set tracker HUD (adapted with permission fro
 ### 2. Kromitor Moment (`Modules/KM.lua`)
 A dedicated reminder and skill-blocker for tanks and supports running the *Archdruid Devyric* monster set.
 * Displays an on-screen visual alert (`ARCHDRUID READY`) when 2 pieces of Archdruid Devyric are equipped and Major Vulnerability needs to be applied.
-* **Optional Skill Blocker**: Integrates with *LibSkillBlocker* to prevent accidentally casting configured filler skills (e.g. Flare or Silver Leashes) while Archdruid is ready to trigger with a heavy attack.
+* **Optional Skill Blocker**: Integrates with *LibSkillBlocker* to prevent accidentally casting configured filler skills (e.g. Flare or Silver Leashes). Skill blocking is intentionally independent of the Archdruid proc state.
 * Test command: `/kmtest`
 
 ### 3. Kwibus Colorless Pool (`Modules/KCP.lua`)
@@ -45,9 +45,9 @@ Debuff tracker for the Scribing skill *Colorless Pool*.
 * Reminds you on-screen (`BRITTLE MISSING!`) when you have Colorless Pool slotted and the target lacks Minor Brittle, ensuring near-100% debuff uptime.
 
 ### 4. Kwibus in Combat (`Modules/KIC.lua`)
-* Displays an on-screen popup notification upon entering combat (`IN COMBAT` in red) and leaving combat (`OUT OF COMBAT` in green).
-* Customizable screen positioning, sound effects, and fade animations.
-* Test command: `/kic`
+* Displays an on-screen popup notification upon entering combat (`IN COMBAT` in red) and leaving combat (`WOW ENEMY DIED` in green).
+* Customizable text, colors, scale, duration, and screen positioning.
+* Test command: `/kic test`
 
 ### 5. Kwibus Reset (`Modules/KWR.lua`)
 * Detects trial instance resets after group wipes.
@@ -84,10 +84,12 @@ Comprehensive group management tool for farming mythic leads (such as *Spaulder 
 ### 11. Kwibus Skip Pregame Intro (`Modules/KSPI.lua`)
 * Directly manages ESO's engine client variable (`SkipPregameVideos`) in `UserSettings.txt`.
 * Skips the opening Bethesda and ZeniMax logo cinematics on game launch, booting straight into the login screen.
-* Displays the live engine CVar status directly in the settings panel.
+* Preserves your existing `UserSettings.txt` value on first install and displays the live engine CVar status directly in the settings panel.
 
 ### 12. Kwibus Language Swap (`Modules/KLS.lua`)
-* Prompts to switch game language to English when entering a Trial, and prompts to switch back to Russian after leaving.
+Opt-in module (disabled by default) that prompts to switch ESO's language to English when entering Trials, 4-player Group Dungeons, or Arenas (including Infinite Archive).
+* Remembers your original language before switching and only prompts to restore it after leaving when KLS performed the switch (persists across UI reloads).
+* Automatically defers prompts during Tales of Tribute, Scrying, menus, combat, death, interactions, and open dialogs.
 
 ### 13. Kwibus Basegame HUD Movers (`Modules/KPIP.lua`)
 * Restores repositioning and scaling for base-game ESO HUD overlays (most omitted from the built-in HUD Editor, plus Quest Tracker & Golden Pursuits scaling/detaching):
@@ -136,7 +138,7 @@ Comprehensive group management tool for farming mythic leads (such as *Spaulder 
 
 | Command | Description |
 | :--- | :--- |
-| `/kic` | Test the *Kwibus in Combat* visual popup and sound effect. |
+| `/kic test` | Test the *Kwibus in Combat* visual popup. |
 | `/kmtest` | Test the *Kromitor Moment* Archdruid alert banner. |
 
 All settings can be configured in **Settings &rarr; Addons &rarr; Kwibus Random Things**.
