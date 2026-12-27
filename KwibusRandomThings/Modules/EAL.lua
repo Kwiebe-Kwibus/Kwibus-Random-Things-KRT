@@ -185,15 +185,6 @@ function KRT.EAL:Refresh(immediate)
     end)
 end
 
-function KRT.EAL:CenterIndicator(axis)
-    local overlay = self:EnsureOverlay()
-    if axis == "horizontal" then
-        overlay:ResetHorizontal()
-    elseif axis == "vertical" then
-        overlay:ResetVertical()
-    end
-end
-
 function KRT.EAL:OnInitialize(sv)
     self.lastKnownLogState = IsEncounterLogEnabled()
     if not self._hookInstalled then

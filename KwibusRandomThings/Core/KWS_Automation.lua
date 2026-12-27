@@ -483,10 +483,7 @@ function KWS_Automation:_GetSV()
 end
 
 function KWS_Automation:_NowMs()
-    if type(self._runtime.nowMs) == "function" then
-        return tonumber(self._runtime.nowMs()) or 0
-    end
-    return 0
+    return self._runtime.nowMs()
 end
 
 function KWS_Automation:_NotifyStateChanged()
@@ -497,69 +494,45 @@ end
 
 function KWS_Automation:_Notice(msg)
     local sv = self:_GetSV()
-    if sv and sv.enabled and sv.enableChat and type(self._runtime.notice) == "function" then
+    if sv and sv.enabled and sv.enableChat then
         self._runtime.notice(msg)
     end
 end
 
 function KWS_Automation:_Warn(msg)
-    if type(self._runtime.warn) == "function" then
-        self._runtime.warn(msg)
-    elseif type(self._runtime.notice) == "function" then
-        self._runtime.notice(msg)
-    end
+    self._runtime.warn(msg)
 end
 
 function KWS_Automation:_SetTimer(key, delayMs, fn)
-    if type(self._runtime.setTimer) == "function" then
-        self._runtime.setTimer(key, delayMs, fn)
-    end
+    self._runtime.setTimer(key, delayMs, fn)
 end
 
 function KWS_Automation:_CancelTimer(key)
-    if type(self._runtime.cancelTimer) == "function" then
-        self._runtime.cancelTimer(key)
-    end
+    self._runtime.cancelTimer(key)
 end
 
 function KWS_Automation:_HasTimer(key)
-    if type(self._runtime.hasTimer) == "function" then
-        return self._runtime.hasTimer(key) and true or false
-    end
-    return false
+    return self._runtime.hasTimer(key)
 end
 
 function KWS_Automation:_IsGrouped()
-    return type(self._runtime.isGrouped) == "function" and self._runtime.isGrouped() == true
+    return self._runtime.isGrouped()
 end
 
 function KWS_Automation:_IsGroupLeader()
-    return type(self._runtime.isGroupLeader) == "function" and self._runtime.isGroupLeader() == true
+    return self._runtime.isGroupLeader()
 end
 
 function KWS_Automation:_GetGroupSize()
-    if type(self._runtime.getGroupSize) == "function" then
-        return tonumber(self._runtime.getGroupSize()) or 0
-    end
-    return 0
+    return self._runtime.getGroupSize()
 end
 
 function KWS_Automation:_GetGroupMembers()
-    if type(self._runtime.getGroupMembers) == "function" then
-        local members = self._runtime.getGroupMembers()
-        if type(members) == "table" then
-            return members
-        end
-    end
-    return {}
+    return self._runtime.getGroupMembers()
 end
 
 function KWS_Automation:_GetMyDisplayName()
-    if type(self._runtime.getMyDisplayName) == "function" then
-        local name = self._runtime.getMyDisplayName()
-        return (type(name) == "string") and zo_strtrim(name) or ""
-    end
-    return ""
+    return zo_strtrim(self._runtime.getMyDisplayName())
 end
 
 function KWS_Automation:_SetPhase(phase)
@@ -616,9 +589,7 @@ function KWS_Automation:_PassLeadTo(targetName)
         return false, "Target not found in current group"
     end
 
-    if type(self._runtime.groupPromote) == "function" then
-        self._runtime.groupPromote(unitTag)
-    end
+    self._runtime.groupPromote(unitTag)
     return true, nil
 end
 
@@ -875,9 +846,7 @@ function KWS_Automation:ExecuteInvites()
         for i = 1, #invites do
             local name = invites[i]
             if type(name) == "string" and name ~= "" then
-                if type(self._runtime.groupInviteByName) == "function" then
-                    self._runtime.groupInviteByName(name)
-                end
+                self._runtime.groupInviteByName(name)
                 sentCount = sentCount + 1
             end
         end
@@ -961,9 +930,7 @@ function KWS_Automation:KickAndReinvite(selectedPlayers)
         self._state.pendingInvites[#self._state.pendingInvites + 1] = target.displayName
         self._state.pendingKickSet[Lower(target.displayName)] = true
         self._state.pendingKicksCount = self._state.pendingKicksCount + 1
-        if type(self._runtime.groupKick) == "function" then
-            self._runtime.groupKick(target.unitTag)
-        end
+        self._runtime.groupKick(target.unitTag)
     end
 
     self:_CancelTimer("inviteTimeout")
@@ -1069,9 +1036,7 @@ function KWS_Automation:OnGroupInviteReceived(inviterCharacterName, inviterDispl
     self._state.autoAcceptLeader = ""
     self:_CancelTimer("autoAccept")
 
-    if type(self._runtime.acceptGroupInvite) == "function" then
-        self._runtime.acceptGroupInvite()
-    end
+    self._runtime.acceptGroupInvite()
 
     local sender = (type(inviterDisplayName) == "string") and zo_strtrim(inviterDisplayName) or ""
     if sender == "" and type(inviterCharacterName) == "string" then

@@ -212,8 +212,8 @@ function KWS:RebuildGroupRosterChoices()
         KWSValues[i] = values[i]
     end
 
-    RefreshLAMDropdown(_G["KRT_KWS_Kicker_Dropdown"])
-    RefreshLAMDropdown(_G["KRT_KWS_Lead_Dropdown"])
+    RefreshLAMDropdown(WINDOW_MANAGER:GetControlByName("KRT_KWS_Kicker_Dropdown"))
+    RefreshLAMDropdown(WINDOW_MANAGER:GetControlByName("KRT_KWS_Lead_Dropdown"))
 end
 
 function KWS:SaveProfile(profileName)
@@ -682,41 +682,45 @@ function KWS:PopulateGroupList()
     local myZoneIndex = GetUnitZoneIndex("player")
     local members = _refreshMembers
 
+    local memberCount = 0
     for i = 1, groupSize do
-        local tag = isGrouped and GetGroupUnitTagByIndex(i) or "player"
-        local displayName = GetUnitDisplayName(tag)
-        local charName = zo_strformat("<<1>>", GetUnitName(tag))
-        local role = GetGroupMemberSelectedRole(tag)
-        local unitZoneIndex = GetUnitZoneIndex(tag)
-        local roleWeight = 3
+        local tag = isGrouped and GetGroupUnitTagByIndex(i) or (not isGrouped and "player" or nil)
+        if tag then
+            memberCount = memberCount + 1
+            local displayName = GetUnitDisplayName(tag)
+            local charName = zo_strformat("<<1>>", GetUnitName(tag))
+            local role = GetGroupMemberSelectedRole(tag)
+            local unitZoneIndex = GetUnitZoneIndex(tag)
+            local roleWeight = 3
 
-        if role == LFG_ROLE_TANK then
-            roleWeight = 1
-        elseif role == LFG_ROLE_HEAL then
-            roleWeight = 2
-        elseif role == LFG_ROLE_DPS then
-            roleWeight = 3
+            if role == LFG_ROLE_TANK then
+                roleWeight = 1
+            elseif role == LFG_ROLE_HEAL then
+                roleWeight = 2
+            elseif role == LFG_ROLE_DPS then
+                roleWeight = 3
+            end
+
+            local isSelf = AreUnitsEqual(tag, "player")
+                or (displayName ~= "" and string.lower(displayName) == self.myDisplayNameLower)
+
+            local member = members[memberCount]
+            if not member then
+                member = {}
+                members[memberCount] = member
+            end
+            member.tag = tag
+            member.displayName = displayName
+            member.charName = charName
+            member.role = role
+            member.roleWeight = roleWeight
+            member.inMyZone = (myZoneIndex ~= nil and unitZoneIndex ~= nil and unitZoneIndex == myZoneIndex)
+            member.isOnline = IsUnitOnline(tag)
+            member.isSelf = isSelf
         end
-
-        local isSelf = AreUnitsEqual(tag, "player")
-            or (displayName ~= "" and string.lower(displayName) == self.myDisplayNameLower)
-
-        local member = members[i]
-        if not member then
-            member = {}
-            members[i] = member
-        end
-        member.tag = tag
-        member.displayName = displayName
-        member.charName = charName
-        member.role = role
-        member.roleWeight = roleWeight
-        member.inMyZone = (unitZoneIndex == myZoneIndex)
-        member.isOnline = IsUnitOnline(tag)
-        member.isSelf = isSelf
     end
 
-    for j = groupSize + 1, #members do
+    for j = memberCount + 1, #members do
         members[j] = nil
     end
 

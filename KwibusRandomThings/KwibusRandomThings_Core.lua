@@ -3,7 +3,7 @@
 -- =========================================================
 
 local ADDON_NAME = "KwibusRandomThings"
-local ADDON_VERSION = "1.8.4"
+local ADDON_VERSION = "1.8.5"
 
 -- Global umbrella table (modules attach to this)
 KwibusRandomThings = KwibusRandomThings or {}
@@ -509,9 +509,13 @@ local function BuildUnifiedSettings()
 
     local panelControl = nil
     local tabBar = nil
+    local loadingLabel = nil
     local tabButtons = {}
     local submenus = {}
     local isInitialized = false
+    local isLayingOut = false
+    local lastLayoutWidth = nil
+    local controlsReady = false
 
     local function GetHeaderBottomY(panel)
         local bottom = 54
@@ -524,8 +528,14 @@ local function BuildUnifiedSettings()
         return bottom + 8
     end
 
-    local function LayoutTabs()
-        if not tabBar or not panelControl then return end
+    local function LayoutTabs(force)
+        if isLayingOut or not tabBar or not panelControl then return end
+        local panelWidth = math.floor((panelControl:GetWidth() or 0) + 0.5)
+        if not force and lastLayoutWidth == panelWidth then return end
+
+        isLayingOut = true
+        lastLayoutWidth = panelWidth
+
         local totalWidth = tabBar:GetWidth()
         if totalWidth <= 0 then
             totalWidth = panelControl:GetWidth() - 24
@@ -556,6 +566,8 @@ local function BuildUnifiedSettings()
             panelControl.container:SetAnchor(TOPLEFT, tabBar, BOTTOMLEFT, 0, 8)
             panelControl.container:SetAnchor(BOTTOMRIGHT, panelControl, BOTTOMRIGHT, -3, -3)
         end
+
+        isLayingOut = false
     end
 
     local function SwitchToModule(targetId)
@@ -622,7 +634,18 @@ local function BuildUnifiedSettings()
             panel.container:ClearAnchors()
             panel.container:SetAnchor(TOPLEFT, tabBar, BOTTOMLEFT, 0, 8)
             panel.container:SetAnchor(BOTTOMRIGHT, panel, BOTTOMRIGHT, -3, -3)
+            panel.container:SetHidden(true)
         end
+
+        loadingLabel = wm:CreateControl("KRT_SettingsLoadingLabel", panel, CT_LABEL)
+        loadingLabel:SetFont("ZoFontWinH3")
+        loadingLabel:SetColor(0.8, 0.8, 0.8, 1)
+        loadingLabel:SetHorizontalAlignment(TEXT_ALIGN_CENTER)
+        loadingLabel:SetVerticalAlignment(TEXT_ALIGN_CENTER)
+        loadingLabel:SetText("Loading...")
+        loadingLabel:SetAnchor(TOPLEFT, tabBar, BOTTOMLEFT, 0, 8)
+        loadingLabel:SetAnchor(BOTTOMRIGHT, panel, BOTTOMRIGHT, -3, -3)
+        loadingLabel:SetHidden(false)
 
         tabButtons = {}
         for _, item in ipairs(moduleList) do
@@ -634,25 +657,38 @@ local function BuildUnifiedSettings()
             btn:SetHandler("OnMouseEnter", ZO_Options_OnMouseEnter)
             btn:SetHandler("OnMouseExit", ZO_Options_OnMouseExit)
             btn:SetHandler("OnClicked", function()
-                PlaySound(SOUNDS.TAB_CLICK)
+                PlaySound(SOUNDS.MENU_BAR_CLICK)
                 SwitchToModule(item.id)
             end)
             table.insert(tabButtons, btn)
         end
 
-        tabBar:SetHandler("OnRectChanged", LayoutTabs)
-        panel:SetHandler("OnRectChanged", LayoutTabs)
-        LayoutTabs()
+        tabBar:SetHandler("OnRectChanged", function() LayoutTabs(false) end)
+        ZO_PostHookHandler(panel, "OnRectChanged", function() LayoutTabs(false) end)
+        LayoutTabs(true)
     end
 
     panelControl = LAM:RegisterAddonPanel(ADDON_NAME .. "_Panel", panelData)
+    InitializeTabBar(panelControl)
     LAM:RegisterOptionControls(ADDON_NAME .. "_Panel", options)
+    if not panelControl then return end
+
+    CALLBACK_MANAGER:RegisterCallback("LAM-BeforePanelControlsCreated", function(targetPanel)
+        if targetPanel == panelControl then
+            LayoutTabs(true)
+            if panelControl.container then
+                panelControl.container:SetHidden(true)
+            end
+            if loadingLabel then
+                loadingLabel:SetHidden(false)
+            end
+        end
+    end)
 
     CALLBACK_MANAGER:RegisterCallback("LAM-PanelControlsCreated", function(createdPanel)
         if createdPanel ~= panelControl then return end
-        InitializeTabBar(panelControl)
         for _, item in ipairs(moduleList) do
-            local subCtrl = _G["KRT_Submenu_" .. item.id]
+            local subCtrl = WINDOW_MANAGER:GetControlByName("KRT_Submenu_" .. item.id)
             if subCtrl then
                 submenus[item.id] = subCtrl
                 if subCtrl.arrow then subCtrl.arrow:SetHidden(true) end
@@ -661,13 +697,27 @@ local function BuildUnifiedSettings()
                 if subCtrl.icon then subCtrl.icon:SetHandler("OnMouseUp", nil) end
             end
         end
+        LayoutTabs(true)
         SwitchToModule(activeModuleId)
+        controlsReady = true
+        if loadingLabel then
+            loadingLabel:SetHidden(true)
+        end
+        if panelControl.container then
+            panelControl.container:SetHidden(false)
+        end
     end)
 
     CALLBACK_MANAGER:RegisterCallback("LAM-PanelOpened", function(openedPanel)
         if openedPanel == panelControl then
-            LayoutTabs()
+            LayoutTabs(true)
             SwitchToModule(activeModuleId)
+            if loadingLabel then
+                loadingLabel:SetHidden(controlsReady)
+            end
+            if controlsReady and panelControl.container then
+                panelControl.container:SetHidden(false)
+            end
         end
     end)
 end
@@ -702,8 +752,6 @@ function KRT._Bootstrap(svTable)
 
         if type(mod.OnInitialize) == "function" then
             mod:OnInitialize(mod:SV())
-        elseif type(mod.Initialize) == "function" then
-            mod:Initialize()
         end
 
         if mod:IsEnabled() and type(mod.OnActivate) == "function" then

@@ -1,7 +1,7 @@
 ## Title: kwibus random things
 ## Author: |ce6202dKwiebe-Kwibus|r
-## Version: 1.8.4
-## AddOnVersion: 184
+## Version: 1.8.5
+## AddOnVersion: 185
 ## APIVersion: 101051 101052
 ## DependsOn: LibAddonMenu-2.0>=43
 ## OptionalDependsOn: LibSkillBlocker

@@ -277,7 +277,7 @@ function MovableFrame:Initialize(spec)
     end
 
     local reused = false
-    local control = spec.name and _G[spec.name] or nil
+    local control = spec.name and WINDOW_MANAGER:GetControlByName(spec.name) or nil
     if control then
         reused = true
     else
@@ -301,8 +301,9 @@ function MovableFrame:Initialize(spec)
         local bgCfg = (type(spec.dragBackdrop) == "table") and spec.dragBackdrop or {}
         local bgName = bgCfg.name or (spec.name and (spec.name .. "_DragBG") or nil)
         local bgReused = false
-        if bgName and _G[bgName] then
-            dragBG = _G[bgName]
+        local existingBG = bgName and WINDOW_MANAGER:GetControlByName(bgName) or nil
+        if existingBG then
+            dragBG = existingBG
             bgReused = true
         else
             dragBG = WINDOW_MANAGER:CreateControl(bgName, control, CT_BACKDROP)
@@ -837,7 +838,7 @@ function TextOverlay:Initialize(spec)
     local control = frame.control
 
     local labelName = spec.labelName or (spec.name and (spec.name .. "_Lbl") or nil)
-    local label = labelName and _G[labelName] or nil
+    local label = labelName and WINDOW_MANAGER:GetControlByName(labelName) or nil
     if not label then
         label = WINDOW_MANAGER:CreateControl(labelName, control, CT_LABEL)
     end

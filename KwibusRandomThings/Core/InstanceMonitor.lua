@@ -152,9 +152,9 @@ end
 -- ============================================================================
 
 local function ReadLocationSnapshot()
-    local reviveCounter = GetCurrentRaidStartingReviveCounters()
+    local reviveCounter = GetCurrentRaidStartingReviveCounters() or 0
     if reviveCounter <= 0 then
-        reviveCounter = GetRaidReviveCountersRemaining()
+        reviveCounter = GetRaidReviveCountersRemaining() or 0
     end
 
     return {

@@ -27,11 +27,14 @@ function KRT.KAC:OnInitialize(sv)
 
     SecurePostHook("ZO_Dialogs_ShowDialog", function()
         if not self:IsEnabled() then return end
-        if not (ZO_Dialog1 and ZO_Dialog1EditBox and not ZO_Dialog1EditBox:IsHidden()) then return end
+        if ZO_Dialog1EditBox:IsHidden() then return end
         if ZO_Dialog1EditBox:GetText() ~= "" then return end
 
         local info = ZO_Dialog1.info
-        local matchingString = info and info.editBox and info.editBox.matchingString
+        local verifyInfo = info and ZO_Eval(info.verifyConfirmationInfo, ZO_Dialog1) or nil
+        local rawMatching = (verifyInfo and verifyInfo.matchingString)
+            or (info and info.editBox and info.editBox.matchingString)
+        local matchingString = rawMatching and ZO_Eval(rawMatching, ZO_Dialog1) or nil
         if type(matchingString) == "string" and matchingString ~= "" then
             ZO_Dialog1EditBox:SetText(matchingString)
             ZO_Dialog1EditBox:LoseFocus()

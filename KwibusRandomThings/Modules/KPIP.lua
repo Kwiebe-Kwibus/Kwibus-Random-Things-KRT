@@ -320,21 +320,10 @@ function KRT.KPIP:IsElementHidden(elementId)
     return (elemSV and elemSV.hidden == true) == true
 end
 
-local function IsValidControl(control)
-    return control ~= nil
-        and (type(control) == "userdata" or type(control) == "table")
-        and type(control.SetAnchor) == "function"
-        and type(control.GetAnchor) == "function"
-        and type(control.SetHandler) == "function"
-        and type(control.GetHandler) == "function"
-end
-
 function KRT.KPIP:GetTargetControl(elementId)
     local spec = self:GetElementSpec(elementId)
     if not (spec and spec.resolveControl) then return nil end
-    local ctrl = spec.resolveControl()
-    if not IsValidControl(ctrl) then return nil end
-    return ctrl
+    return spec.resolveControl()
 end
 
 -- =========================================================
@@ -535,15 +524,6 @@ function KRT.KPIP:RestoreAllLayouts()
     end
 end
 
--- Backwards-compatible single-prompt aliases
-function KRT.KPIP:ApplyPromptLayout()
-    self:ApplyElementLayout("prompt")
-end
-
-function KRT.KPIP:RestoreOriginalLayout()
-    self:RestoreElementLayout("prompt")
-end
-
 -- =========================================================
 -- Preview / Drag Overlays (Lazy)
 -- =========================================================
@@ -696,7 +676,7 @@ end
 -- =========================================================
 
 local function InstallShowHook(hookedMap, control, callback)
-    if not IsValidControl(control) or hookedMap[control] then return end
+    if not control or hookedMap[control] then return end
     hookedMap[control] = true
     ZO_PostHookHandler(control, "OnShow", callback)
 end
